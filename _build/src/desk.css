@@ -158,7 +158,7 @@ a{color:inherit;text-decoration:none}
 /* window */
 .window{position:fixed;z-index:500;display:flex;flex-direction:column;background:var(--win);color:var(--text);border:1px solid var(--glass-line);border-radius:12px;box-shadow:var(--shadow);overflow:hidden;animation:pop .18s ease-out}
 .window.is-min{display:none}
-@keyframes pop{from{transform:scale(.97);opacity:0}to{transform:none;opacity:1}}
+@keyframes pop{from{scale:.97;opacity:0}to{scale:1;opacity:1}}
 .titlebar{position:relative;display:flex;align-items:center;justify-content:center;height:44px;flex:none;background:var(--win2);border-bottom:1px solid var(--line);cursor:grab;user-select:none;-webkit-user-select:none}
 .titlebar:active{cursor:grabbing}
 .titlebar h1{font-size:13px;font-weight:600;opacity:.8}
