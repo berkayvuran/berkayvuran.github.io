@@ -215,6 +215,9 @@
 .widget .vc-btn{color:var(--onwall);background:var(--tint)}
 .widget .vc-btn:hover{background:var(--tint-hover)}
 @media (max-width:699px){.w-contact .vc-btn{min-height:50px;font-size:15px}}
+/* LinkedIn and GitHub live in the desktop dock only; the contact card carries them so phones reach them too */
+.soc-row{display:flex;gap:8px;margin-top:8px}.soc-row .vc-btn{flex:1;min-height:40px}.soc-row svg{width:18px;height:18px;fill:currentColor}
+@media (max-width:699px){.w-contact .soc-row .vc-btn{min-height:44px;font-size:14px}}
 
 /* ---------- Finder ---------- */
 .win-main.fd{display:grid;grid-template-columns:minmax(170px,210px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);overflow:hidden}
