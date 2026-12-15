@@ -535,3 +535,20 @@ html[data-ts="2"] .win-main{zoom:1.25}
 .lg-t{font-size:11px!important;letter-spacing:0}
 .lg.doc{background:linear-gradient(150deg,var(--accent),var(--accent2));color:#fff}.lg.doc svg{width:22px;height:22px;stroke:#fff;fill:none}
 .w-now b{padding-right:52px}
+
+/* ---- music invite (asked once, after a while; never autoplay) ---- */
+.minv{position:fixed;right:14px;bottom:calc(var(--dock-h, 92px) + 16px);z-index:9400;display:flex;align-items:center;gap:12px;max-width:min(392px,calc(100vw - 28px));padding:12px 14px;border-radius:18px;background:color-mix(in srgb,var(--bg0) 88%,transparent);color:var(--text);border:1px solid var(--glass-line);box-shadow:var(--shadow);backdrop-filter:blur(30px) saturate(1.6);-webkit-backdrop-filter:blur(30px) saturate(1.6);animation:minv-in .32s cubic-bezier(.2,.9,.3,1.2)}
+.minv.out{animation:minv-out .22s ease-in forwards}
+.minv-ic{flex:0 0 auto;display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:var(--accent);color:#fff}
+.minv-ic svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.minv-tx{min-width:0;display:flex;flex-direction:column;gap:2px}
+.minv-tx b{font-size:13px;font-weight:600}
+.minv-tx small{font-size:12px;line-height:1.35;color:var(--muted)}
+.minv-btns{flex:0 0 auto;display:flex;flex-direction:column;gap:6px}
+.minv-btns button{border:0;border-radius:10px;padding:7px 12px;font:inherit;font-size:12px;font-weight:600;cursor:default;white-space:nowrap}
+.minv-y{background:var(--accent);color:#fff}
+.minv-n{background:var(--win2);color:var(--muted)}
+.minv-btns button:hover{filter:brightness(1.08)}
+@keyframes minv-in{from{opacity:0;transform:translateY(14px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes minv-out{to{opacity:0;transform:translateY(10px) scale(.97)}}
+[data-motion="reduce"] .minv,[data-motion="reduce"] .minv.out{animation:none}

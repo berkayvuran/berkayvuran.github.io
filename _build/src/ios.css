@@ -181,3 +181,11 @@ body:not(.has-win) .ios-hi{background:var(--onwall)}
 /* short phones (iPhone SE, landscape): smaller tiles and dock so the grid is not buried under the search pill and the dock */
 @media (max-width:699px) and (max-height:700px){:root{--dock-h:88px}.icon .tile{width:50px;height:50px;margin-bottom:4px}.icons{gap:8px 0}.dock{padding:10px 8px}.dock .tile{width:52px;height:52px}.pg{padding-top:calc(var(--sat) + 10px)}}
 @media (max-height:450px){:root{--dock-h:72px}.ios-search{display:none}.ios-foot{bottom:calc(var(--dock-h) + var(--sab) - 4px)}.icons{grid-template-columns:repeat(7,minmax(0,1fr));gap:8px 0;padding-top:0}.icon .tile{width:44px;height:44px;margin-bottom:3px}.dock{padding:8px 10px;gap:10px}.dock .tile{width:44px;height:44px}.pg{padding-top:calc(var(--sat) + 8px)}}
+
+/* ---- music invite on phones: above the home bar, full width ---- */
+.minv{right:10px;left:10px;max-width:none;bottom:calc(var(--sab, 0px) + 86px);display:grid;grid-template-columns:auto 1fr;grid-template-areas:"ic tx" "btn btn";align-items:center;padding:12px;gap:10px}
+.minv-ic{grid-area:ic}
+.minv-tx{grid-area:tx}
+.minv-tx small{font-size:12px}
+.minv-btns{grid-area:btn;flex-direction:row;gap:8px}
+.minv-btns button{flex:1;padding:10px 12px;font-size:13px}

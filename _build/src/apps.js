@@ -290,7 +290,7 @@
       function playing() { return !!P.analyser() || P.cur() >= 0; }
       P.tracks.forEach(function (n, i) { var li = el('li'); li.appendChild(btn('mu-t', n, function () { last = i; P.set(i); })); list.appendChild(li); });
       function paint() {
-        var c = P.cur(), on = c >= 0; if (on) last = c; small.textContent = on ? T.np : T.idle; name.textContent = P.tracks[on ? c : last];
+        var c = P.cur(), on = c >= 0; if (on) last = c; small.textContent = on ? T.np + ' · ' + P.by(c) : T.idle; name.textContent = P.tracks[on ? c : last];
         play.textContent = on ? '⏸' : '▶'; play.setAttribute('aria-label', on ? 'Pause' : 'Play');
         list.querySelectorAll('button').forEach(function (b, i) { b.setAttribute('aria-pressed', on && i === c ? 'true' : 'false'); });
         vol.value = String(D.prefs.vol());

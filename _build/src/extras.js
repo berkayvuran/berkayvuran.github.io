@@ -40,61 +40,127 @@
   document.addEventListener('desk:open', function () { blip(520, 820, 0.14); });
   document.addEventListener('desk:close', function () { blip(640, 360, 0.12); });
 
-  /* ---------- music (generative, synthesized in WebAudio: no audio files) ---------- */
+  /* ---------- music (four public-domain classical recordings in assets/audio) ----------
+     Nothing ever starts on its own: the listener is invited after a while (see "music
+     invite" below) and only a yes, or a pick in Control Center / Settings, starts a piece.
+     Performers and licences: assets/audio/CREDITS.md */
   var tr0 = lang === 'tr';
   var TRACKS = [
-    { n: tr0 ? 'Lo-fi Yağmur' : 'Lo-fi Rain', bpm: 70, w: 'triangle', lp: 1100, arp: 2, ch: [[57, 60, 64, 67], [53, 57, 60, 64], [48, 52, 55, 59], [55, 59, 62, 64]] },
-    { n: tr0 ? 'Gece Sürüşü' : 'Midnight Drive', bpm: 98, w: 'sawtooth', lp: 1700, arp: 2, ch: [[50, 53, 57, 62], [46, 50, 53, 58], [53, 57, 60, 65], [48, 52, 55, 60]] },
-    { n: tr0 ? 'Pazar Piyanosu' : 'Sunday Piano', bpm: 60, w: 'sine', lp: 2600, arp: 1, ch: [[48, 52, 55, 64], [45, 52, 57, 64], [53, 57, 60, 65], [55, 59, 62, 67]] },
-    { n: tr0 ? 'Derin Uzay' : 'Deep Space', bpm: 44, w: 'triangle', lp: 700, arp: 0, ch: [[50, 57, 62, 64], [45, 52, 57, 59], [43, 50, 55, 62], [48, 55, 60, 62]] }
+    { n: 'Satie · Gymnopédie No. 1', f: 'satie-gymnopedie-1.mp3', by: 'Teknopazzo (CC0)' },
+    { n: 'Chopin · Nocturne Op. 9 No. 2', f: 'chopin-nocturne-op9-2.mp3', by: tr0 ? 'Frank Levy (kamu malı)' : 'Frank Levy (public domain)' },
+    { n: 'Debussy · Clair de lune', f: 'debussy-clair-de-lune.mp3', by: 'Laurens Goedhart (CC BY 3.0)' },
+    { n: 'Bach · Air on the G String', f: 'bach-air-on-the-g-string.mp3', by: tr0 ? 'ABD Hava Kuvvetleri Bandosu (kamu malı)' : 'United States Air Force Band (public domain)' }
   ];
-  var mcur = store.get('music'); mcur = mcur === 'off' ? -1 : (parseInt(mcur || '0', 10) || 0); if (mcur >= TRACKS.length) mcur = 0;
+
   function ctx() { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); return actx; }
-  function hz(m) { return 440 * Math.pow(2, (m - 69) / 12); }
-  function note(c, dst, type, f, t, dur, gain, att) {
-    var o = c.createOscillator(), g = c.createGain();
-    o.type = type; o.frequency.value = f;
-    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + att); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g); g.connect(dst); o.start(t); o.stop(t + dur + 0.05);
+  var mcur = -1, music = { cur: -1, el: null, src: null, g: null, an: null, save: 0 };
+  /* one <audio>, one MediaElementSource: a second source for the same element throws */
+  function player() {
+    if (music.el) return music.el;
+    var a = document.createElement('audio');
+    a.preload = 'none'; a.setAttribute('aria-hidden', 'true'); a.crossOrigin = 'anonymous';
+    a.addEventListener('ended', function () { setMusic((music.cur + 1) % TRACKS.length, 0); });
+    a.addEventListener('timeupdate', function () {
+      if (music.cur < 0) return;
+      var now = a.currentTime | 0;
+      if (now !== music.save) { music.save = now; sess.set('musPos', music.cur + ':' + now); }
+    });
+    body.appendChild(a); music.el = a; return a;
+  }
+  function wire() {
+    var c = ctx(), a = player();
+    if (!music.src) {
+      try { music.src = c.createMediaElementSource(a); } catch (e) { return null; }
+      music.g = c.createGain(); music.an = c.createAnalyser(); music.an.fftSize = 128; music.an.smoothingTimeConstant = .8;
+      music.src.connect(music.g); music.g.connect(music.an); music.an.connect(c.destination);
+    }
+    music.g.gain.setValueAtTime(Math.max(.0001, mlevel()), c.currentTime);
+    return a;
   }
   function stopMusic() {
-    if (music.timer) { clearInterval(music.timer); music.timer = null; }
-    if (music.g) {
-      var g = music.g, c = actx; music.g = null;
-      try { g.gain.cancelScheduledValues(c.currentTime); g.gain.setValueAtTime(g.gain.value, c.currentTime); g.gain.linearRampToValueAtTime(0, c.currentTime + 0.5); setTimeout(function () { try { g.disconnect(); } catch (e) {} }, 700); } catch (e) {}
-    }
     music.cur = -1;
+    if (music.el) { try { music.el.pause(); } catch (e) {} }
   }
-  function startMusic(i) {
-    stopMusic();
+  function startMusic(i, from) {
     var T = TRACKS[i]; if (!T) return;
-    try {
-      var c = ctx(); if (c.state === 'suspended') c.resume();
-      var m = c.createGain(), f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = T.lp;
-      m.gain.setValueAtTime(0, c.currentTime); m.gain.linearRampToValueAtTime(Math.max(0.0001, mlevel()), c.currentTime + 1.5);
-      var an = c.createAnalyser(); an.fftSize = 128; an.smoothingTimeConstant = 0.8;
-      m.connect(f); f.connect(an); an.connect(c.destination); music.g = m; music.cur = i; music.an = an;
-      var step = 60 / T.bpm, next = c.currentTime + 0.1, idx = 0;
-      function chord() {
-        var ch = T.ch[idx++ % T.ch.length], t = next, len = step * 4;
-        note(c, m, 'sine', hz(ch[0] - 12), t, len, 0.16, 0.05);
-        for (var v = 0; v < ch.length; v++) note(c, m, T.w, hz(ch[v]), t, len + 0.6, 0.05, T.arp ? 0.25 : 1.2);
-        for (var k = 0; k < 4 * T.arp; k++) note(c, m, 'sine', hz(ch[(k * 3 + (k >> 2)) % ch.length] + 12), t + k * step / T.arp, step * 1.1, 0.07, 0.01);
-        next += len;
-      }
-      music.timer = setInterval(function () { while (next < c.currentTime + 1.6) chord(); }, 400);
-      while (next < c.currentTime + 1.6) chord();
-    } catch (e) { stopMusic(); }
+    var a = wire(); if (!a) return;
+    var c = ctx(); if (c.state === 'suspended') c.resume();
+    var want = base + '/assets/audio/' + T.f;
+    if (a.getAttribute('data-f') !== T.f) { a.setAttribute('data-f', T.f); a.src = want; a.load(); }
+    music.cur = i; music.save = -1;
+    var seek = function () { if (from) { try { a.currentTime = from; } catch (e) {} } };
+    if (a.readyState > 0) seek(); else a.addEventListener('loadedmetadata', seek, { once: true });
+    var p = a.play();
+    if (p && p.catch) p.catch(function () { /* blocked before a gesture: the next tap starts it */ });
   }
-  function setMusic(i) { mcur = i; store.set('music', i < 0 ? 'off' : String(i)); if (i < 0) stopMusic(); else startMusic(i); document.dispatchEvent(new Event('desk:music')); }
-  /* browsers block audio until a gesture: start on the first click, key or tap (the lock screen counts) */
+
+  /* ---------- music invite: nothing plays until the listener says yes ----------
+     Choice is kept per tab (sessionStorage) so a page change does not ask again;
+     a "not now" is remembered in localStorage so the invite never comes back. */
+  var sess = {
+    get: function (k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
+    set: function (k, v) { try { sessionStorage.setItem(k, v); } catch (e) {} }
+  };
+  var INVITE_AFTER = 40; /* seconds of visible time on the site */
+  var pick = function (v) { return v && v.indexOf('on:') === 0 ? (parseInt(v.slice(3), 10) || 0) % TRACKS.length : -1; };
+  var saved = store.get('mus2');
+  var inv = null, invTimer = null;
+  if (pick(sess.get('mus')) >= 0) mcur = pick(sess.get('mus')); /* said yes in this tab: carry on after a page change */
+
+  function remember(i) { var v = i < 0 ? 'off' : 'on:' + i; sess.set('mus', v); store.set('mus2', v); saved = v; }
+  function resumeAt(i) { var p = (sess.get('musPos') || '').split(':'); return +p[0] === i ? Math.max(0, +p[1] || 0) : 0; }
+  function closeInvite() { if (invTimer) { clearTimeout(invTimer); invTimer = null; } if (inv) { inv.classList.add('out'); var n = inv; inv = null; setTimeout(function () { try { n.remove(); } catch (e) {} }, 240); } }
+  function setMusic(i, from) {
+    mcur = i; remember(i); closeInvite();
+    if (i < 0) stopMusic(); else startMusic(i, from == null ? resumeAt(i) : from);
+    document.dispatchEvent(new Event('desk:music'));
+  }
+  /* browsers block audio until a gesture: an accepted tab resumes on the first click, key or tap */
   ['pointerdown', 'keydown', 'touchend'].forEach(function (ev) {
     document.addEventListener(ev, function first() {
       ['pointerdown', 'keydown', 'touchend'].forEach(function (e2) { document.removeEventListener(e2, first, true); });
-      if (mcur >= 0 && music.cur < 0) { startMusic(mcur); document.dispatchEvent(new Event('desk:music')); }
+      if (mcur >= 0 && music.cur < 0) { startMusic(mcur, resumeAt(mcur)); document.dispatchEvent(new Event('desk:music')); }
     }, true);
   });
-  document.addEventListener('visibilitychange', function () { if (!actx || music.cur < 0) return; if (document.hidden) actx.suspend(); else actx.resume(); });
+  document.addEventListener('visibilitychange', function () {
+    if (!actx || music.cur < 0 || !music.el) return;
+    if (document.hidden) { music.el.pause(); actx.suspend(); }
+    else { actx.resume(); var p = music.el.play(); if (p && p.catch) p.catch(function () {}); }
+  });
+
+  function busy() { return document.hidden || !!document.querySelector('.lock, .ss, .mc, .ql:not([hidden]), .spot:not([hidden])'); }
+  function showInvite() {
+    if (inv || mcur >= 0 || !vol || saved === 'off') return;
+    var want = Math.max(0, pick(saved));
+    var tx = tr0
+      ? { h: 'Biraz müzik?', p: 'Dinlendirici dört klasik parça var. ' + TRACKS[want].n + ' ile başlayayım mı?', y: 'Çal', n: 'Şimdi değil', a: 'Müzik daveti' }
+      : { h: 'Some music?', p: 'Four calm classical pieces are here. Shall I start with ' + TRACKS[want].n + '?', y: 'Play', n: 'Not now', a: 'Music invite' };
+    inv = el('div', 'minv'); inv.setAttribute('role', 'dialog'); inv.setAttribute('aria-label', tx.a);
+    inv.innerHTML = '<span class="minv-ic" aria-hidden="true">' + svgNote + '</span>' +
+      '<div class="minv-tx"><b>' + tx.h + '</b><small>' + tx.p + '</small></div>' +
+      '<div class="minv-btns"><button type="button" class="minv-y">' + tx.y + '</button>' +
+      '<button type="button" class="minv-n">' + tx.n + '</button></div>';
+    body.appendChild(inv);
+    /* sit clear of the dock, whatever its size on this screen */
+    function lift() {
+      if (!inv) return;
+      var dk = document.querySelector('.dock'), r = dk && dk.getBoundingClientRect();
+      if (r && r.height) inv.style.bottom = Math.round(Math.max(12, window.innerHeight - r.top + 12)) + 'px';
+    }
+    lift(); window.addEventListener('resize', lift);
+    inv.querySelector('.minv-y').addEventListener('click', function () { setMusic(want); });
+    inv.querySelector('.minv-n').addEventListener('click', function () { remember(-1); closeInvite(); });
+    invTimer = setTimeout(function () { sess.set('musSkip', '1'); closeInvite(); }, 30000); /* ignored: let it go, ask again in a new tab */
+  }
+  (function inviteClock() {
+    if (saved === 'off' || sess.get('musSkip') === '1' || pick(sess.get('mus')) >= 0) return;
+    var seen = parseInt(sess.get('musT') || '0', 10) || 0;
+    var t = setInterval(function () {
+      if (busy()) return;
+      seen++; sess.set('musT', String(seen));
+      if (seen >= INVITE_AFTER) { clearInterval(t); showInvite(); }
+    }, 1000);
+  })();
 
   /* ---------- accessibility: reduce motion + text size ---------- */
   var motion = store.get('motion') === '1', tsize = parseInt(store.get('tsize') || '0', 10) || 0; if (tsize < 0 || tsize > 2) tsize = 0;
@@ -117,7 +183,7 @@
     if (n === 'default') root.removeAttribute('data-wp'); else root.setAttribute('data-wp', n);
     store.set('wp', n); return true;
   }
-  D.prefs = { music: { tracks: TRACKS.map(function (t) { return t.n; }), cur: function () { return mcur; }, set: setMusic, analyser: function () { return music.cur >= 0 ? music.an : null; }, label: tr0 ? 'Müzik' : 'Music', off: tr0 ? 'Kapalı' : 'Off' }, WALLS: WALLS, wall: wall, setWall: setWall, bright: function () { return bright; }, setBright: setBright, vol: function () { return vol; }, setVol: setVol, blip: function () { blip(520, 820, 0.14); },
+  D.prefs = { music: { tracks: TRACKS.map(function (t) { return t.n; }), by: function (i) { return TRACKS[i] ? TRACKS[i].by : ''; }, cur: function () { return mcur; }, set: setMusic, analyser: function () { return music.cur >= 0 ? music.an : null; }, label: tr0 ? 'Müzik' : 'Music', off: tr0 ? 'Kapalı' : 'Off' }, WALLS: WALLS, wall: wall, setWall: setWall, bright: function () { return bright; }, setBright: setBright, vol: function () { return vol; }, setVol: setVol, blip: function () { blip(520, 820, 0.14); },
     keys: { on: D.keys.on, set: D.keys.set }, motion: { on: function () { return motion; }, set: setMotion }, tsize: { cur: function () { return tsize; }, set: setTsize } };
   var THEME_ALIAS = { dark: 'dark', light: 'light', matrix: 'matrix', zap: 'high-contrast', 'high-contrast': 'high-contrast' };
 
