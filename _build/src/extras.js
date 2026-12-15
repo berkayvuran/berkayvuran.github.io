@@ -46,7 +46,7 @@
      Performers and licences: assets/audio/CREDITS.md */
   var tr0 = lang === 'tr';
   var TRACKS = [
-    { n: 'Satie · Gymnopédie No. 1', f: 'satie-gymnopedie-1.mp3', by: 'Teknopazzo (CC0)' },
+    { n: 'Satie · Gymnopédie No. 1', f: 'satie-gymnopedie-1.mp3', by: tr0 ? 'Robin Alciatore (kamu malı)' : 'Robin Alciatore (public domain)' },
     { n: 'Chopin · Nocturne Op. 9 No. 2', f: 'chopin-nocturne-op9-2.mp3', by: tr0 ? 'Frank Levy (kamu malı)' : 'Frank Levy (public domain)' },
     { n: 'Debussy · Clair de lune', f: 'debussy-clair-de-lune.mp3', by: 'Laurens Goedhart (CC BY 3.0)' },
     { n: 'Bach · Air on the G String', f: 'bach-air-on-the-g-string.mp3', by: tr0 ? 'ABD Hava Kuvvetleri Bandosu (kamu malı)' : 'United States Air Force Band (public domain)' }
