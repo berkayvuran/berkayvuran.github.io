@@ -335,7 +335,9 @@ function renderSession(ctx, weekNo, code) {
     h('div', { class: 'wo__body' },
       h('div', { class: 'wo__side' }, overview, dock),
       main),
-    nav,
+    // The player has no bottom bar: the step flow, the done step's "Sıradaki hareket" and the exercise list (1 / 6)
+    // are the only ways to move, so nothing competes with "Bitti". The list view keeps Önceki / Sonraki.
+    focus ? null : nav,
   );
 }
 

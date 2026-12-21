@@ -44,11 +44,22 @@ function longNameProgram() {
   return p;
 }
 
-async function goToSlot(page, slot) {
-  for (let i = 0; i < 8 && (await page.locator(`.player[data-slot="${slot}"]`).count()) === 0; i++) {
-    await page.click('.wo__nav [data-action="next"]');
-    await page.waitForTimeout(80);
+/** Open the i-th exercise (0-based) through the exercise list: inline on wide screens, the sheet on the phone. */
+async function openExercise(page, index) {
+  const inline = page.locator('.wo__overview .ov-list__btn');
+  if ((await inline.count()) && (await inline.first().isVisible())) {
+    await inline.nth(index).click();
+  } else {
+    await page.click('.wo__pos');
+    await page.locator('.sheet .ov-list__btn').first().waitFor();
+    await page.locator('.sheet .ov-list__btn').nth(index).click();
+    await page.locator('.sheet-root').waitFor({ state: 'detached' }).catch(() => {});
   }
+}
+
+async function goToSlot(page, slot) {
+  const codes = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6'];
+  if ((await page.locator(`.player[data-slot="${slot}"]`).count()) === 0) await openExercise(page, codes.indexOf(slot));
   await page.locator(`.player[data-slot="${slot}"]`).waitFor();
 }
 
@@ -179,14 +190,14 @@ export const tests = [
       // Log set 3 again, then move to the next exercise while the rest runs: its end does not pull the screen.
       await page.click('[data-action="step-done"]');
       await waitRest(page);
-      await page.click('.wo__nav [data-action="next"]');
+      await openExercise(page, 3);
       await page.locator('.player[data-slot="A4"]').waitFor();
       // The chip back to A3: in the rail on the phone, under the exercise list on the desktop.
       const chip = page.locator('.wo [data-rest="chip"]:not([hidden]):visible');
       await chip.waitFor();
       await chip.click();
       await page.locator('.player[data-slot="A3"] .player-rest:not([hidden])').waitFor();
-      await page.click('.wo__nav [data-action="next"]');
+      await openExercise(page, 3);
       await page.locator('.player[data-slot="A4"]').waitFor();
       await page.evaluate(async () => (await import('/vuranfitness/app/components/rest-timer.js')).skipRest());
       await page.waitForTimeout(300);
@@ -266,14 +277,14 @@ export const tests = [
       await page.setViewportSize({ width: 375, height: 629 });
       await fresh(page, base, { view: 'focus', program: longNameProgram(), history: historyWeeks(2), hash: '#/workout/A', waitFor: '.player[data-slot="A1"]' });
       expect((await page.locator('.player .ex__last').count()) === 1, 'last week line shown');
+      // The player has no bottom bar: a control fits when it is inside the viewport.
       const fits = (sel) => page.evaluate((s) => {
         const el = document.querySelector(s);
-        const nav = document.querySelector('.wo__nav');
-        if (!el || !nav) return `missing ${s}`;
+        if (!el) return `missing ${s}`;
         const r = el.getBoundingClientRect();
-        const top = nav.getBoundingClientRect().top;
-        return r.top >= 0 && r.bottom <= top ? '' : `${s} ${Math.round(r.top)}..${Math.round(r.bottom)} vs nav ${Math.round(top)}`;
+        return r.top >= 0 && r.bottom <= window.innerHeight ? '' : `${s} ${Math.round(r.top)}..${Math.round(r.bottom)} vs viewport ${window.innerHeight}`;
       }, sel);
+      expect((await page.locator('.wo__nav').count()) === 0, 'no Önceki / Sonraki bar in the player');
       const small = () => page.evaluate(() => [...document.querySelectorAll('.wo button, .wo a[href], .wo summary')]
         .filter((el) => { const r = el.getBoundingClientRect(); return r.width && r.height && !el.closest('[hidden]') && getComputedStyle(el).display !== 'none' && r.height < 43.5; })
         .map((el) => `${el.className} ${Math.round(el.getBoundingClientRect().height)}`));
@@ -287,7 +298,7 @@ export const tests = [
       problems.push(await fits('.player-rest__clock'), await fits('[data-action="rest-skip"]'), ...(await small()));
 
       // Another exercise while A1 rests: the chip back sits in the rail, not over "Bitti".
-      await page.click('.wo__nav [data-action="next"]');
+      await openExercise(page, 1);
       await page.locator('.player[data-slot="A2"]').waitFor();
       await page.locator('.player__rail .rest-chip--rail:not([hidden])').waitFor();
       expect(!(await page.locator('.wo__dock .rest-chip').isVisible()), 'no docked chip in focus mode');
@@ -302,7 +313,7 @@ export const tests = [
         await skip(page);
       }
       await page.locator('.player[data-slot="A2"]').waitFor();
-      await page.click('.wo__nav [data-action="prev"]');
+      await openExercise(page, 0);
       await page.locator('.player[data-slot="A1"][data-step="done"]').waitFor();
       problems.push(await fits('[data-action="step-next"]'), ...(await small()));
       const bad = problems.filter(Boolean);

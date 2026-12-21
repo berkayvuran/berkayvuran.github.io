@@ -130,7 +130,10 @@
   .player .ex__gif { width: 56px; height: 56px; }
   /* The docked chip would cover "Bitti": in focus mode the rail carries it (rest-chip--rail). */
   .wo--focus .wo__dock { display: none; }
-  html.rest-running .layout[data-chrome="workout"] .main:has(.wo--focus) { padding-bottom: calc(76px + var(--vf-safe-bottom) + var(--vf-s4)); }
+  /* No bottom bar in the player: the screen runs to the safe area and "Bitti" sits at the thumb. */
+  .layout[data-chrome="workout"] .main:has(.wo--focus),
+  html.rest-running .layout[data-chrome="workout"] .main:has(.wo--focus) { padding-bottom: calc(var(--vf-safe-bottom) + var(--vf-s4)); }
+  .wo--focus .player__screen { min-height: calc(100dvh - var(--vf-safe-top) - var(--vf-safe-bottom) - 98px); }
   .player .stepper--xl .stepper__value, .player .stepper--xl .stepper__input { min-height: 60px; }
   .player .stepper--xl .stepper__btn { width: 60px; height: 60px; }
   .player .stepper--xl { grid-template-columns: 60px 1fr 60px; }
