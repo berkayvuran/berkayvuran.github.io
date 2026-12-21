@@ -1302,3 +1302,7 @@ button.chip--manual { min-height: 32px; }
 
 /* Settings: sign-out as a quiet text action at the end of its row. */
 .set-row--end { justify-content: flex-end; }
+
+/* ── Mis-tap safety in the session: the next set is named, an opened logged row can be deleted ── */
+.set__nexttag { font-size: var(--vf-fs-label); font-weight: 600; color: var(--vf-accent); line-height: 1.15; }
+.set__remove { grid-column: 1 / -1; justify-self: end; font-size: var(--vf-fs-label); padding: 2px 4px; min-height: 32px; }

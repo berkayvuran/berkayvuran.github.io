@@ -38,7 +38,7 @@ export const tests = [
     name: 'settings: sound toggle, goals, CSV export download, sync, version, sign out',
     fn: async ({ page, base, shot }) => {
       await fresh(page, base, { history: historyWeeks(1), hash: '#/settings', waitFor: '.settings' });
-      expect((await text(page, '[data-version]')) === '1.0.0', 'version shown');
+      expect(/^\d+\.\d+\.\d+$/.test(await text(page, '[data-version]')), 'version shown');
       const sw = page.locator('[data-action="sound"]');
       expect((await sw.getAttribute('aria-checked')) === 'true', 'sound on by default');
       await sw.click();

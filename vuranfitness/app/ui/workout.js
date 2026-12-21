@@ -38,6 +38,12 @@ const DRAFT_KEY = 'vf.workout.draft';
 let draft = readJSON(DRAFT_KEY) || null; // { key, index, weights, reps, notes, warm, notesOpen, edit }
 let mode = null; // 'session' | 'summary' | 'skipped' | 'closed'
 let focusNext = null;
+let setToast = null; // the "Set n kaydedildi · Geri al" toast; it belongs to the moment, so leaving the exercise closes it
+
+function closeSetToast() {
+  setToast?.close();
+  setToast = null;
+}
 
 function readJSON(key) {
   try {
@@ -184,6 +190,7 @@ function renderSession(ctx, weekNo, code) {
 
   const go = (i) => {
     flushNotes(weekNo, code);
+    closeSetToast();
     d.index = Math.max(0, Math.min(slots.length - 1, i));
     saveDraft();
     ctx.rerender();
@@ -321,6 +328,7 @@ function openOverview(ctx, weekNo, code, slots, go) {
 
 /** Remove every logged set of the workout and reopen it (after a confirmation). */
 async function discard(ctx, weekNo, code) {
+  closeSetToast();
   const n = store.workoutProgress(weekNo, code).loggedSets;
   const ok = await confirmDialog({
     title: t('workout.discardTitle'),
@@ -618,9 +626,14 @@ function setRow({ ctx, weekNo, code, sl, sc, n, row, reps, last, isNext, fkBase,
   return h(
     'li',
     { class: ['set', done && 'is-done', isNext && 'is-next'], dataset: { set: n } },
-    h('div', { class: 'set__label' }, h('span', { class: 'set__no' }, t('workout.set', { n })), sub),
+    h('div', { class: 'set__label' },
+      h('span', { class: 'set__no' }, t('workout.set', { n })),
+      isNext && !done ? h('span', { class: 'set__nexttag' }, t('workout.nextTag')) : null,
+      sub),
     st,
     check,
+    // An opened logged row can also be deleted (a set ticked by mistake and noticed later).
+    done ? h('button', { type: 'button', class: 'link-btn link-btn--danger set__remove', 'data-action': 'remove-set', onclick: () => removeLoggedSet(weekNo, code, sl, n, d) }, t('workout.removeSet')) : null,
   );
 }
 
@@ -658,7 +671,42 @@ function logSet(ctx, weekNo, code, sl, n, reps, row, d) {
     startRest(store.restSeconds(sl.group), { group: sl.group, slot: sl.code, name: sl.exercise, next: nextUp(weekNo, code, sl, d, { justLogged: n }) });
     const open = firstOpenSet(weekNo, code, sl, n);
     focusNext = open ? `wo-${sl.code}-ok-${open}` : null;
+    // A ✓ is easy to hit by mistake in the gym: offer to take it back for a few seconds.
+    setToast = toast(t('workout.setSaved', { n }), {
+      kind: 'success',
+      id: 'set-saved',
+      duration: 6000,
+      action: { label: t('app.undo'), onClick: () => undoSet(weekNo, code, sl, n, d) },
+    });
   }
+}
+
+/** Take back a set logged by mistake: the row goes, the rest it started stops, the stepper keeps its reps. */
+function undoSet(weekNo, code, sl, n, d) {
+  if (!store.setsFor(weekNo, code, sl.code).some((x) => x.set_no === n)) return;
+  const meta = restMeta();
+  if (meta && meta.slot === sl.code) stopRest();
+  delete d.edit[`${sl.code}:${n}`];
+  saveDraft();
+  actions.removeSet({ week_no: weekNo, workout_code: code, slot_code: sl.code, set_no: n });
+  // The first ✓ started the workout; with nothing logged any more it opens again.
+  if (!store.get().sets.some((x) => x.week_no === weekNo && x.workout_code === code)) actions.discardWorkout(weekNo, code);
+  toast(t('workout.setUndone', { n }), { id: 'set-saved' });
+}
+
+/** Delete a logged set from its opened row; the toast's Geri al puts it back exactly as it was. */
+function removeLoggedSet(weekNo, code, sl, n, d) {
+  const row = store.setsFor(weekNo, code, sl.code).find((x) => x.set_no === n);
+  if (!row) return;
+  const copy = { week_no: row.week_no, workout_code: row.workout_code, slot_code: row.slot_code, set_no: row.set_no, weight_kg: row.weight_kg, reps: row.reps, note: row.note ?? null, logged_at: row.logged_at };
+  delete d.edit[`${sl.code}:${n}`];
+  saveDraft();
+  actions.removeSet({ week_no: weekNo, workout_code: code, slot_code: sl.code, set_no: n });
+  toast(t('workout.setRemoved', { n }), {
+    id: 'set-saved',
+    duration: 6000,
+    action: { label: t('app.undo'), onClick: () => actions.saveSets([copy]) },
+  });
 }
 
 /** The first set of the exercise without a log (`justLogged` counts as logged: the store may not show it yet). */
@@ -704,6 +752,7 @@ function nextUp(weekNo, code, sl, d, { justLogged = null, warmIndex = null } = {
 }
 
 async function finish(ctx, weekNo, code, prog) {
+  closeSetToast();
   if (prog.loggedSets === 0) {
     toast(t('workout.finishDisabled'));
     return;

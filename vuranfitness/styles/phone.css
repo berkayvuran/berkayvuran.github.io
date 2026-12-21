@@ -72,8 +72,9 @@
 
   /* ── Toasts above the tab bar ── */
   .toasts { bottom: calc(var(--vf-tabbar-h) + var(--vf-safe-bottom) + var(--vf-s3)); }
-  body:has(.layout[data-chrome="workout"]) .toasts { bottom: calc(76px + var(--vf-safe-bottom) + var(--vf-s3)); }
-  html.rest-running body:has(.layout[data-chrome="workout"]) .toasts { bottom: calc(76px + 72px + var(--vf-safe-bottom) + var(--vf-s3)); }
+  /* In a session the toasts ("Set 1 kaydedildi · Geri al") drop from under the bar: the bottom belongs to the next set,
+     the rest strip and the nav, and a toast must never cover the set being worked. */
+  body:has(.layout[data-chrome="workout"]) .toasts { top: calc(var(--vf-safe-top) + 68px); bottom: auto; }
   body:has(.layout[data-chrome="bare"]) .toasts,
   body:has(.layout[data-chrome="focus"]) .toasts { bottom: calc(var(--vf-safe-bottom) + 96px); }
 

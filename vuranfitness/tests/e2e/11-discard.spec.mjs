@@ -65,6 +65,47 @@ export const tests = [
     },
   },
   {
+    name: 'a set ticked by mistake: Geri al on the toast removes it and stops the rest; an opened row can delete the set',
+    fn: async ({ page, base }) => {
+      await fresh(page, base, { hash: '#/home', waitFor: '.home' });
+      await page.click('.wcard [data-action="start"]');
+      await page.waitForSelector('.wo .ex[data-slot="A1"]');
+      expect((await text(page, '.set[data-set="1"] .set__nexttag')) === 'Sıradaki', 'the first open set is named as next');
+      await page.click('.set[data-set="1"] .set__check');
+      await page.locator('.set[data-set="1"].is-done').waitFor();
+      await page.locator('.rest:not([hidden])').waitFor();
+      await page.locator('.toast .toast__action').click();
+      await page.locator('.set[data-set="1"]:not(.is-done)').waitFor();
+      expect((await page.locator('.rest:not([hidden])').count()) === 0, 'the rest the set started is stopped');
+      await waitSynced(page);
+      expect((await mockState(page)).db.set_logs.length === 0, 'set removed from the db');
+      // Two sets logged; set 1 is opened and deleted; Geri al brings it back as it was.
+      await page.click('.set[data-set="1"] .set__check');
+      await page.locator('.set[data-set="1"].is-done').waitFor();
+      await skipRestIfShown(page);
+      await page.click('.set[data-set="2"] .set__check');
+      await page.locator('.set[data-set="2"].is-done').waitFor();
+      await skipRestIfShown(page);
+      await page.click('.set[data-set="1"] .set__summary');
+      await page.locator('.set[data-set="1"] [data-action="remove-set"]').click();
+      await page.locator('.set[data-set="1"]:not(.is-done)').waitFor();
+      await waitSynced(page);
+      expect((await mockState(page)).db.set_logs.length === 1, 'one set left after the delete');
+      await page.locator('.toast .toast__action').click();
+      await page.locator('.set[data-set="1"].is-done').waitFor();
+      await waitSynced(page);
+      const rows = (await mockState(page)).db.set_logs;
+      expect(rows.length === 2 && rows.some((r) => r.set_no === 1 && r.reps === 5), 'set 1 restored with its reps');
+      // Moving to the next exercise closes a lingering "kaydedildi" toast: the undo belongs to the moment.
+      await page.click('.set[data-set="3"] .set__check');
+      await page.locator('.set[data-set="3"].is-done').waitFor();
+      await page.locator('.toast .toast__action').waitFor();
+      await page.click('[data-action="next"]');
+      await page.waitForSelector('.ex[data-slot="A2"]');
+      await page.locator('.toast').waitFor({ state: 'detached', timeout: 3000 });
+    },
+  },
+  {
     name: 'discard from the summary of a finished workout',
     fn: async ({ page, base }) => {
       await fresh(page, base, { hash: '#/home', waitFor: '.home' });
