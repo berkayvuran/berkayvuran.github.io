@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+  <title>Vuran Fitness</title>
+  <meta name="description" content="Kişisel antrenman takibi.">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#f4f5fa" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b1020" media="(prefers-color-scheme: dark)">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Fitness">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./styles/tokens.css">
+  <link rel="stylesheet" href="./styles/base.css">
+  <link rel="stylesheet" href="./styles/phone.css">
+  <link rel="stylesheet" href="./styles/desktop.css">
+  <!-- Vendored supabase-js (UMD) so the app boots offline; exposes window.supabase.createClient -->
+  <script src="./vendor/supabase.js"></script>
+  <script type="module" src="./app/main.js"></script>
+</head>
+<body>
+  <div id="app">
+    <div class="boot" role="status" aria-live="polite">
+      <div class="boot__mark" aria-hidden="true"></div>
+      <div class="boot__text">Yükleniyor</div>
+    </div>
+  </div>
+  <div id="toasts" class="toasts" aria-live="assertive"></div>
+  <noscript><p class="noscript">Bu uygulama JavaScript ister.</p></noscript>
+</body>
+</html>

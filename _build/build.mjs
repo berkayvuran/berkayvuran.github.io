@@ -702,7 +702,7 @@ ${written.map(([lang, slug]) => `  <url><loc>${abs(lang, slug)}</loc><lastmod>${
 </urlset>
 `;
 write('sitemap.xml', sitemap);
-if (BASE === '') write('robots.txt', `User-agent: *\nDisallow: /dashboard-parameters/\n\nSitemap: ${ORIGIN}/sitemap.xml\n`);
+if (BASE === '') write('robots.txt', `User-agent: *\nDisallow: /dashboard-parameters/\nDisallow: /vuranfitness/\n\nSitemap: ${ORIGIN}/sitemap.xml\n`);
 
 /* 404 page (GitHub Pages serves /404.html for unknown URLs): a desktop-style "file not found" */
 if (BASE === '') {

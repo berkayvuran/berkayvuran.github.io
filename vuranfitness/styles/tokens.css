@@ -1,0 +1,136 @@
+/* vuranfitness design tokens. Every colour, size and radius used by the app comes from here. */
+:root {
+  color-scheme: light dark;
+
+  /* Surfaces & text (light) */
+  --vf-bg: #f4f5fa;
+  --vf-surface: #ffffff;
+  --vf-surface-2: #eceef6;
+  --vf-surface-3: #e1e4ef;
+  --vf-text: #0f1424;
+  --vf-text-2: #4a5270;
+  --vf-text-3: #8a91ab;
+  --vf-border: rgba(15, 20, 36, 0.08);
+  --vf-border-strong: rgba(15, 20, 36, 0.16);
+  --vf-overlay: rgba(15, 20, 36, 0.45);
+
+  /* Brand */
+  --vf-accent: #2f5bff;
+  --vf-accent-strong: #1f46d6;
+  --vf-accent-ink: #ffffff;
+  --vf-accent-soft: rgba(47, 91, 255, 0.12);
+
+  /* Outcome colours: next week's weight goes up / stays / drops (the Excel's three cases) */
+  --vf-up: #17995a;
+  --vf-up-soft: rgba(23, 153, 90, 0.14);
+  --vf-keep: #b4781b;
+  --vf-keep-soft: rgba(180, 120, 27, 0.14);
+  --vf-down: #d6453f;
+  --vf-down-soft: rgba(214, 69, 63, 0.14);
+
+  /* Exercise groups G1..G4 (main lift → accessories) */
+  --vf-g1: #2f5bff;
+  --vf-g2: #7a3cff;
+  --vf-g3: #0f9d9a;
+  --vf-g4: #c2651a;
+
+  /* Chart series (categorical, fixed order; validated with the dataviz validator on #ffffff and #131a2e:
+     lightness band, chroma floor, adjacent CVD and normal-vision separation, 3:1 contrast all pass).
+     No red or gray slot: red is --vf-down (status), gray reads as "other". Keep 6. */
+  --vf-series-1: #2f5bff;
+  --vf-series-2: #e2621f;
+  --vf-series-3: #00a383;
+  --vf-series-4: #6a4ce2;
+  --vf-series-5: #d9578f;
+  --vf-series-6: #b88000;
+  --vf-grid: rgba(15, 20, 36, 0.08);
+
+  /* Type */
+  --vf-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --vf-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --vf-fs-xs: 12px;
+  --vf-fs-s: 14px;
+  --vf-fs-m: 16px;
+  --vf-fs-l: 20px;
+  --vf-fs-xl: 26px;
+  --vf-fs-xxl: 34px;
+  --vf-fs-num: 44px; /* weight / timer digits */
+  --vf-lh: 1.35;
+
+  /* Spacing & shape */
+  --vf-s1: 4px;
+  --vf-s2: 8px;
+  --vf-s3: 12px;
+  --vf-s4: 16px;
+  --vf-s5: 24px;
+  --vf-s6: 32px;
+  --vf-s7: 48px;
+  --vf-r-s: 10px;
+  --vf-r: 16px;
+  --vf-r-l: 24px;
+  --vf-tap: 44px;
+  --vf-shadow: 0 1px 2px rgba(15, 20, 36, 0.05), 0 8px 24px rgba(15, 20, 36, 0.06);
+  --vf-shadow-l: 0 12px 40px rgba(15, 20, 36, 0.14);
+
+  /* Safe areas (iOS standalone) */
+  --vf-safe-top: env(safe-area-inset-top, 0px);
+  --vf-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --vf-safe-left: env(safe-area-inset-left, 0px);
+  --vf-safe-right: env(safe-area-inset-right, 0px);
+
+  /* Layout */
+  --vf-tabbar-h: 60px;
+  --vf-sidebar-w: 240px;
+  --vf-content-max: 1200px;
+  --vf-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --vf-dur: 180ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --vf-bg: #0b1020;
+    --vf-surface: #131a2e;
+    --vf-surface-2: #1b2440;
+    --vf-surface-3: #243052;
+    --vf-text: #e8ebf5;
+    --vf-text-2: #aab2c8;
+    --vf-text-3: #6e7892;
+    --vf-border: rgba(255, 255, 255, 0.08);
+    --vf-border-strong: rgba(255, 255, 255, 0.18);
+    --vf-overlay: rgba(0, 0, 0, 0.6);
+
+    --vf-accent: #6f8dff;
+    --vf-accent-strong: #8aa2ff;
+    --vf-accent-ink: #0b1020;
+    --vf-accent-soft: rgba(111, 141, 255, 0.18);
+
+    --vf-up: #3ccc85;
+    --vf-up-soft: rgba(60, 204, 133, 0.16);
+    --vf-keep: #e3ab4a;
+    --vf-keep-soft: rgba(227, 171, 74, 0.16);
+    --vf-down: #ff6f6a;
+    --vf-down-soft: rgba(255, 111, 106, 0.16);
+
+    --vf-g1: #6f8dff;
+    --vf-g2: #a884ff;
+    --vf-g3: #3fc3bf;
+    --vf-g4: #e8954f;
+
+    --vf-series-1: #6f8dff;
+    --vf-series-2: #e76624;
+    --vf-series-3: #00a888;
+    --vf-series-4: #9887ef;
+    --vf-series-5: #e24d8b;
+    --vf-series-6: #d28e05;
+    --vf-grid: rgba(255, 255, 255, 0.08);
+
+    --vf-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.35);
+    --vf-shadow-l: 0 12px 40px rgba(0, 0, 0, 0.5);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --vf-dur: 0ms;
+  }
+}

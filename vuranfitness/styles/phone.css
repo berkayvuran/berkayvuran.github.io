@@ -1,0 +1,174 @@
+/* Phone layout (< 900 px): sticky top bar, bottom tab bar above the home indicator, workout screen with its own
+   top bar, fixed rest timer and bottom navigation. */
+
+@media (max-width: 899.98px) {
+  .layout { min-height: 100dvh; }
+
+  /* ── Tab bar ── */
+  .nav {
+    position: fixed;
+    z-index: 30;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 0 var(--vf-safe-right) var(--vf-safe-bottom) var(--vf-safe-left);
+    background: var(--vf-surface);
+    border-top: 1px solid var(--vf-border);
+    box-shadow: 0 -1px 0 var(--vf-border);
+  }
+  .nav__brand, .nav__foot, .nav .nav__item--desktop { display: none; }
+  .nav__list { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; height: var(--vf-tabbar-h); }
+  .nav__item {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 2px;
+    min-height: var(--vf-tap);
+    color: var(--vf-text-3);
+    font-size: var(--vf-fs-xs);
+    font-weight: 600;
+    touch-action: manipulation;
+  }
+  .nav__icon { display: inline-flex; }
+  .nav__icon svg { width: 24px; height: 24px; }
+  .nav__item[aria-current="page"] { color: var(--vf-accent); }
+  .nav__item:focus-visible { outline-offset: -4px; }
+
+  .main { padding-bottom: calc(var(--vf-tabbar-h) + var(--vf-safe-bottom) + var(--vf-s5)); }
+
+  /* ── Top bar ── */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--vf-s3);
+    min-height: calc(52px + var(--vf-safe-top));
+    padding: calc(var(--vf-safe-top) + var(--vf-s2)) calc(var(--vf-s4) + var(--vf-safe-right)) var(--vf-s2) calc(var(--vf-s4) + var(--vf-safe-left));
+    background: var(--vf-bg);
+  }
+  .topbar__title { font-size: var(--vf-fs-xl); font-weight: 800; letter-spacing: -0.02em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar__end { display: flex; align-items: center; gap: var(--vf-s2); }
+  .topbar .sync-chip[data-state="online"] { display: none; }
+
+  .banner-slot { padding: 0 calc(var(--vf-s4) + var(--vf-safe-right)) 0 calc(var(--vf-s4) + var(--vf-safe-left)); }
+  .banner-slot:not(:empty) { margin-bottom: var(--vf-s3); }
+  .view { padding: var(--vf-s2) calc(var(--vf-s4) + var(--vf-safe-right)) 0 calc(var(--vf-s4) + var(--vf-safe-left)); }
+
+  /* ── Chrome variants ── */
+  .layout[data-chrome="bare"] .nav,
+  .layout[data-chrome="bare"] .topbar,
+  .layout[data-chrome="focus"] .nav,
+  .layout[data-chrome="workout"] .nav,
+  .layout[data-chrome="workout"] .topbar { display: none; }
+  .layout[data-chrome="bare"] .main { padding-bottom: var(--vf-safe-bottom); }
+  .layout[data-chrome="bare"] .view { padding-top: calc(var(--vf-safe-top) + var(--vf-s5)); }
+  .layout[data-chrome="focus"] .main { padding-bottom: 0; }
+  .layout[data-chrome="workout"] .main { padding-bottom: calc(76px + var(--vf-safe-bottom) + var(--vf-s4)); }
+  html.rest-running .layout[data-chrome="workout"] .main { padding-bottom: calc(76px + 172px + var(--vf-safe-bottom) + var(--vf-s4)); }
+  .layout[data-chrome="workout"] .view { padding-top: 0; }
+
+  /* ── Toasts above the tab bar ── */
+  .toasts { bottom: calc(var(--vf-tabbar-h) + var(--vf-safe-bottom) + var(--vf-s3)); }
+  body:has(.layout[data-chrome="workout"]) .toasts { bottom: calc(76px + var(--vf-safe-bottom) + var(--vf-s3)); }
+  html.rest-running body:has(.layout[data-chrome="workout"]) .toasts { bottom: calc(76px + 172px + var(--vf-safe-bottom) + var(--vf-s3)); }
+  body:has(.layout[data-chrome="bare"]) .toasts,
+  body:has(.layout[data-chrome="focus"]) .toasts { bottom: calc(var(--vf-safe-bottom) + 96px); }
+
+  /* ── Workout ── */
+  .wo { display: grid; gap: var(--vf-s4); }
+  .wo__bar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    margin: 0 calc(-1 * (var(--vf-s4) + var(--vf-safe-right))) 0 calc(-1 * (var(--vf-s4) + var(--vf-safe-left)));
+    padding: calc(var(--vf-safe-top) + var(--vf-s2)) calc(var(--vf-s3) + var(--vf-safe-right)) var(--vf-s2) calc(var(--vf-s1) + var(--vf-safe-left));
+    background: var(--vf-bg);
+    border-bottom: 1px solid var(--vf-border);
+  }
+  .wo__progress { margin-top: calc(-1 * var(--vf-s1)); }
+  .wo__overview { display: none; }
+  .wo__body { display: grid; }
+  .wo__nav {
+    position: fixed;
+    z-index: 25;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: var(--vf-s3) calc(var(--vf-s4) + var(--vf-safe-right)) calc(var(--vf-s3) + var(--vf-safe-bottom)) calc(var(--vf-s4) + var(--vf-safe-left));
+    background: var(--vf-surface);
+    border-top: 1px solid var(--vf-border);
+  }
+  .wo__nav .btn { min-height: 52px; }
+  .rest {
+    position: fixed;
+    z-index: 26;
+    left: calc(var(--vf-s3) + var(--vf-safe-left));
+    right: calc(var(--vf-s3) + var(--vf-safe-right));
+    bottom: calc(76px + var(--vf-safe-bottom) + var(--vf-s2));
+    animation: vf-up var(--vf-dur) var(--vf-ease);
+  }
+  .rest .rest__actions .btn { min-height: var(--vf-tap); }
+
+  /* Big numbers on the gym phone */
+  .stepper--xl { grid-template-columns: 64px 1fr 64px; }
+  .stepper--xl .stepper__btn { width: 64px; height: 64px; }
+  .set .stepper__btn { width: var(--vf-tap); height: var(--vf-tap); }
+  .set .stepper__num { font-size: var(--vf-fs-xl); }
+
+  /* ── Setup action bar ── */
+  .setup { padding-bottom: var(--vf-s2); }
+  .setup__bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+    display: grid;
+    gap: var(--vf-s2);
+    margin: 0 calc(-1 * (var(--vf-s4) + var(--vf-safe-right))) 0 calc(-1 * (var(--vf-s4) + var(--vf-safe-left)));
+    padding: var(--vf-s3) calc(var(--vf-s4) + var(--vf-safe-right)) calc(var(--vf-s3) + var(--vf-safe-bottom)) calc(var(--vf-s4) + var(--vf-safe-left));
+    background: var(--vf-surface);
+    border-top: 1px solid var(--vf-border);
+    text-align: center;
+  }
+
+  /* ── Progress: compact lift cards ── */
+  .lift-cards { grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: var(--vf-s2); }
+  .lift-card { padding: var(--vf-s3); }
+  .lift-card__name { font-size: var(--vf-fs-s); }
+  .lift-card__value { font-size: var(--vf-fs-l); letter-spacing: -0.01em; }
+  .lift-card__spark { margin: var(--vf-s1) 0; min-height: 28px; }
+  .lift-card__goal { font-size: var(--vf-fs-xs); line-height: 1.25; }
+  .tbl--cycle th, .tbl--cycle td { padding: var(--vf-s2); }
+
+  /* ── Summary ── */
+  .summary__actions .btn { width: 100%; }
+
+  /* Week view: compact read-only table */
+  .tbl--week th, .tbl--week td { padding: var(--vf-s2); }
+  .tbl--week .col-ex {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    min-width: 132px;
+    max-width: 150px;
+    white-space: normal;
+    background: var(--vf-surface);
+    box-shadow: 1px 0 0 var(--vf-border);
+  }
+  .tbl--week thead .col-ex { background: var(--vf-surface-2); z-index: 2; }
+  .tbl--week .row-ex { align-items: flex-start; }
+  .tbl--week .row-ex .gbadge { display: none; }
+  .tbl--week .row-ex__name { border-left: 3px solid var(--grp); padding-left: var(--vf-s2); line-height: 1.25; }
+  .week__switch { margin: 0 calc(-1 * var(--vf-s1)); }
+}
+
+/* Very narrow phones (iPhone SE / mini in zoomed mode) */
+@media (max-width: 380px) {
+  .set { grid-template-columns: 58px 1fr 52px; gap: var(--vf-s2); padding-left: var(--vf-s2); }
+  .set__check { width: 52px; height: 52px; }
+  .stepper--xl { grid-template-columns: 56px 1fr 56px; }
+  .stepper--xl .stepper__btn { width: 56px; height: 56px; }
+  .home__week { font-size: var(--vf-fs-xl); }
+}

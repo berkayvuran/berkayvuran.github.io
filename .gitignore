@@ -4,3 +4,6 @@
 
 # site generator
 _build/node_modules/
+
+# vuranfitness e2e output
+vuranfitness/tests/e2e/.out/

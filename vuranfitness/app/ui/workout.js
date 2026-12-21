@@ -1,0 +1,674 @@
+// #/workout/:code: the session (one exercise per view), its summary once finished, or a short state message
+// when the workout is skipped / not open this week.
+//
+// The route carries no week. The week is pinned for the session ({ weekNo, code } in sessionStorage) so that
+// finishing the last open workout of a week, which advances position(), still shows that workout's summary.
+// The pin is dropped when the summary is left.
+//
+// Drafts (current exercise, working weight, reps per set, note) live in a module object mirrored to
+// sessionStorage, never in the DOM, so a re-render or a reload keeps them.
+//
+// Notes: an exercise note is stored on the first logged set of that exercise (set_logs.note). It is saved when
+// the field loses focus (and when the exercise or the workout is left), quietly: the screen already shows it,
+// so a save never re-renders the field under the user's finger. A note typed before any set is logged is kept
+// in the draft and written with the first ✓.
+//
+// The workout starts (started_at) with its first ✓, not when the screen opens.
+
+import { h } from '../components/dom.js';
+import { iconSvg } from '../components/icons.js';
+import { stepper } from '../components/stepper.js';
+import { openSheet, confirmDialog } from '../components/sheet.js';
+import { toast } from '../components/toast.js';
+import { gifThumb } from '../components/gif.js';
+import { restPanel, restChip, startRest, stopRest, restMeta, paint as paintRest } from '../components/rest-timer.js';
+import { renderState } from '../components/dom.js';
+import * as store from '../store.js';
+import * as engine from '../engine.js';
+import * as actions from '../actions.js';
+import * as wakelock from '../wakelock.js';
+import { href } from '../router.js';
+import { t, fmtKg, fmtNum, fmtReps, fmtDate, fmtScheme } from '../i18n.js';
+import { groupBadge, schemeChip, rpeBadge, empty } from './common.js';
+import { workoutName, syncChip } from './shell.js';
+
+const PIN_KEY = 'vf.workout.pin';
+const DRAFT_KEY = 'vf.workout.draft';
+
+let draft = readJSON(DRAFT_KEY) || null; // { key, index, weights, reps, notes, warm }
+let mode = null; // 'session' | 'summary' | 'skipped' | 'closed'
+let focusNext = null;
+
+function readJSON(key) {
+  try {
+    return JSON.parse(sessionStorage.getItem(key) || 'null');
+  } catch {
+    return null;
+  }
+}
+
+function writeJSON(key, v) {
+  try {
+    if (v === null || v === undefined) sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key, JSON.stringify(v));
+  } catch {
+    /* private mode */
+  }
+}
+
+function readPin() {
+  return readJSON(PIN_KEY);
+}
+
+function setPin(weekNo, code) {
+  writeJSON(PIN_KEY, { weekNo, code });
+}
+
+function clearPin() {
+  writeJSON(PIN_KEY, null);
+}
+
+function draftFor(weekNo, code) {
+  const key = `${store.get().program.id}:${weekNo}:${code}`;
+  if (!draft || draft.key !== key) draft = { key, index: 0, weights: {}, reps: {}, notes: {}, warm: {}, notesOpen: {} };
+  draft.notesOpen ||= {};
+  return draft;
+}
+
+function saveDraft() {
+  writeJSON(DRAFT_KEY, draft);
+}
+
+/** Write the note drafts of this workout that have a logged set to carry them (quietly, no re-render). */
+function flushNotes(weekNo, code) {
+  if (!draft || !draft.notes) return;
+  for (const slotCode of Object.keys(draft.notes)) {
+    if (actions.saveNote(weekNo, code, slotCode, draft.notes[slotCode], { silent: true })) delete draft.notes[slotCode];
+  }
+  saveDraft();
+}
+
+/**
+ * A weight override was written for (weekNo, slotCode) (Program, Hafta): a weight typed earlier in the session
+ * draft would hide it, so drop that draft weight unless the slot already has a logged set that week.
+ */
+export function clearDraftWeight(weekNo, slotCode) {
+  const code = store.slot(slotCode)?.workout;
+  const programId = store.get().program?.id;
+  if (!draft || !code || draft.key !== `${programId}:${weekNo}:${code}`) return;
+  if (!(slotCode in draft.weights)) return;
+  if (store.setsFor(weekNo, code, slotCode).length) return;
+  delete draft.weights[slotCode];
+  saveDraft();
+}
+
+/** Which week and view the route shows. */
+function resolve(code) {
+  const pin = readPin();
+  if (pin && pin.code === code) {
+    const w = store.workout(pin.weekNo, code);
+    if (w && w.finished_at && !w.skipped) return { weekNo: pin.weekNo, mode: 'summary' };
+  }
+  const pos = store.position();
+  if (!pos || pos.cycleComplete || !store.workoutCodes(pos.weekNo).includes(code)) return { weekNo: pos?.weekNo ?? 1, mode: 'closed' };
+  const state = store.workoutState(pos.weekNo, code);
+  if (state === 'done') return { weekNo: pos.weekNo, mode: 'summary' };
+  if (state === 'skipped') return { weekNo: pos.weekNo, mode: 'skipped' };
+  return { weekNo: pos.weekNo, mode: 'session' };
+}
+
+export function title(ctx) {
+  return workoutName(ctx.route.params.code);
+}
+
+export function chrome() {
+  return mode === 'session' ? 'workout' : 'full';
+}
+
+// ── helpers per slot ──
+
+function targetText(sc, setNo) {
+  if (sc.kind === 'total_reps') return `${sc.min}-${sc.max}`;
+  if (sc.max === true) return 'max';
+  if (sc.target === undefined) return '';
+  return sc.plus && setNo === sc.sets ? `${sc.target}+` : String(sc.target);
+}
+
+function defaultReps(sl, sc, setNo, last) {
+  const prev = last?.reps?.[setNo - 1];
+  const hasPrev = typeof prev === 'number' && prev > 0;
+  if (sc.kind === 'last_set') {
+    if (sc.plus && setNo === sc.sets && hasPrev && prev >= sc.target) return prev;
+    return sc.target;
+  }
+  if (sc.kind === 'total_reps') return hasPrev ? prev : sc.min;
+  if (sc.max === true) return hasPrev ? prev : 10;
+  return hasPrev ? prev : sc.target ?? 10;
+}
+
+function currentWeight(weekNo, code, sl, d) {
+  if (sl.bodyweight) return null;
+  if (d.weights[sl.code] !== undefined) return d.weights[sl.code];
+  const logged = store.setsFor(weekNo, code, sl.code).filter((x) => x.weight_kg !== null && x.weight_kg !== undefined);
+  if (logged.length) return Number(logged[logged.length - 1].weight_kg);
+  return store.plannedWeight(sl.code, weekNo);
+}
+
+function groupOf(sl) {
+  return sl.group || 'G1';
+}
+
+// ── session view ──
+
+function renderSession(ctx, weekNo, code) {
+  const slots = store.slotsForWorkout(code);
+  const d = draftFor(weekNo, code);
+  if (d.index >= slots.length) d.index = Math.max(0, slots.length - 1);
+  const sl = slots[d.index];
+  const prog = store.workoutProgress(weekNo, code);
+  const isRest = code === 'R1' || code === 'R2';
+
+  const go = (i) => {
+    flushNotes(weekNo, code);
+    d.index = Math.max(0, Math.min(slots.length - 1, i));
+    saveDraft();
+    ctx.rerender();
+    requestAnimationFrame(() => window.scrollTo(0, 0));
+  };
+
+  const finishBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'btn btn--primary btn--sm wo__finish',
+      'data-action': 'finish',
+      'aria-disabled': prog.loggedSets === 0 ? 'true' : null,
+      title: prog.loggedSets === 0 ? t('workout.finishDisabled') : null,
+      onclick: () => finish(ctx, weekNo, code, prog),
+    },
+    t('workout.finish'),
+  );
+
+  const bar = h(
+    'header',
+    { class: 'wo__bar' },
+    h('a', { class: 'icon-btn', href: href('/home'), 'aria-label': t('workout.exit'), html: iconSvg('chevronLeft', 24) }),
+    h(
+      'div',
+      { class: 'wo__titles' },
+      h('h1', { class: 'wo__title' }, workoutName(code)),
+      h('span', { class: 'wo__sub' }, isRest ? t('workout.restWeekSub') : t('workout.weekSub', { n: weekNo })),
+    ),
+    restChip(() => {
+      const m = restMeta();
+      const i = m ? slots.findIndex((s) => s.code === m.slot) : -1;
+      if (i >= 0) go(i);
+    }, sl?.code),
+    syncChip('workout'),
+    finishBtn,
+  );
+
+  const progress = h(
+    'div',
+    { class: 'wo__progress' },
+    h('div', { class: 'wo__track', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(prog.totalSets), 'aria-valuenow': String(prog.loggedSets), 'aria-label': t('workout.done', { n: prog.loggedSets, total: prog.totalSets }) },
+      h('span', { class: 'wo__fill', style: `width:${prog.totalSets ? (prog.loggedSets / prog.totalSets) * 100 : 0}%` })),
+    h('button', { type: 'button', class: 'wo__pos', 'aria-label': t('workout.overviewLabel'), 'data-action': 'overview', onclick: () => openOverview(ctx, weekNo, code, slots, go) },
+      h('span', { class: 'wo__pos-text' }, t('workout.position', { i: d.index + 1, n: slots.length })),
+      h('span', { html: iconSvg('list', 18), 'aria-hidden': 'true' })),
+  );
+
+  const overview = h(
+    'nav',
+    { class: 'wo__overview', 'aria-label': t('workout.overview') },
+    h('ol', { class: 'ov-list' }, slots.map((s, i) => overviewItem(weekNo, code, s, i, i === d.index, () => go(i)))),
+  );
+
+  const nav = h(
+    'nav',
+    { class: 'wo__nav', 'aria-label': t('workout.overview') },
+    h('button', { type: 'button', class: 'btn btn--secondary', 'data-action': 'prev', disabled: d.index === 0, 'aria-label': t('workout.prevLabel'), onclick: () => go(d.index - 1) },
+      h('span', { class: 'btn__icon', html: iconSvg('chevronLeft', 20) }), t('workout.prev')),
+    h('button', {
+      type: 'button',
+      class: ['btn', exerciseComplete(weekNo, code, sl) && d.index < slots.length - 1 ? 'btn--primary' : 'btn--secondary'],
+      'data-action': 'next',
+      disabled: d.index >= slots.length - 1,
+      'aria-label': t('workout.nextLabel'),
+      onclick: () => go(d.index + 1),
+    }, t('workout.next'), h('span', { class: 'btn__icon', html: iconSvg('chevronRight', 20) })),
+  );
+
+  return h(
+    'div',
+    { class: 'wo', dataset: { group: groupOf(sl), code, week: weekNo } },
+    bar,
+    progress,
+    h('div', { class: 'wo__body' }, overview, sl ? exerciseView(ctx, weekNo, code, sl, d, isRest) : empty(t('progress.noData'))),
+    nav,
+  );
+}
+
+function exerciseComplete(weekNo, code, sl) {
+  if (!sl) return false;
+  return store.setsFor(weekNo, code, sl.code).length >= store.setCount(sl);
+}
+
+function overviewItem(weekNo, code, s, i, current, onClick) {
+  const n = store.setCount(s);
+  const logged = store.setsFor(weekNo, code, s.code).length;
+  const w = s.bodyweight ? null : currentWeight(weekNo, code, s, draft);
+  return h(
+    'li',
+    { class: ['ov-list__item', current && 'is-current', logged >= n && 'is-done'], dataset: { group: s.group } },
+    h(
+      'button',
+      { type: 'button', class: 'ov-list__btn', 'aria-current': current ? 'step' : null, onclick: onClick },
+      h('span', { class: 'ov-list__bar', 'aria-hidden': 'true' }),
+      h('span', { class: 'ov-list__text' },
+        h('span', { class: 'ov-list__name' }, s.exercise),
+        h('span', { class: 'ov-list__meta' }, `${fmtScheme(s.scheme)} · ${s.bodyweight ? t('setup.bodyweight') : fmtKg(w)}`)),
+      h('span', { class: 'ov-list__count' }, logged >= n ? h('span', { html: iconSvg('check', 18), 'aria-label': t('workout.done', { n: logged, total: n }) }) : `${logged}/${n}`),
+    ),
+  );
+}
+
+function openOverview(ctx, weekNo, code, slots, go) {
+  const sheet = openSheet({
+    title: t('workout.overview'),
+    body: h('ol', { class: 'ov-list ov-list--sheet' }, slots.map((s, i) => overviewItem(weekNo, code, s, i, i === draft.index, () => {
+      sheet.close();
+      go(i);
+    }))),
+  });
+}
+
+function exerciseView(ctx, weekNo, code, sl, d, isRest) {
+  const sc = engine.parseScheme(sl.scheme);
+  const logged = store.setsFor(weekNo, code, sl.code);
+  const last = isRest ? null : store.lastLog(sl.code, weekNo);
+  const weight = currentWeight(weekNo, code, sl, d);
+  const reps = (d.reps[sl.code] ||= {});
+  const fkBase = `wo-${sl.code}`;
+
+  // Header
+  const head = h(
+    'div',
+    { class: 'ex__head' },
+    h(
+      'div',
+      { class: 'ex__titles' },
+      h('p', { class: 'eyebrow ex__eyebrow' }, groupBadge(sl.group), ` ${t(`group.${sl.group}`)}`),
+      h('h2', { class: 'ex__name', id: `${fkBase}-name` }, sl.exercise),
+      h('div', { class: 'ex__chips' }, schemeChip(sl.scheme), rpeBadge(sl.rpe, true)),
+    ),
+    gifThumb(sl.exercise, 'ex__gif'),
+  );
+
+  const lastLine = isRest
+    ? null
+    : h(
+        'p',
+        { class: 'ex__last' },
+        h('span', { class: 'ex__last-label' }, t('workout.lastWeek')),
+        h('span', { class: 'ex__last-value' },
+          last ? `${sl.bodyweight || last.weightKg === null ? '' : `${fmtKg(last.weightKg)} · `}${fmtReps(last.reps)}` : t('workout.firstWeek')),
+      );
+
+  // Warm-ups
+  const wu = sl.bodyweight ? [] : engine.warmups(weight, sl.warmups);
+  const warmDone = (d.warm[sl.code] ||= []);
+  const warm = wu.length
+    ? h(
+        'div',
+        { class: 'ex__warm' },
+        h('span', { class: 'ex__warm-label' }, t('workout.warmups')),
+        h('div', { class: 'ex__warm-chips' },
+          wu.map((v, i) => h('button', {
+            type: 'button',
+            class: ['chip', 'chip--warm', warmDone[i] && 'is-done'],
+            'aria-pressed': warmDone[i] ? 'true' : 'false',
+            'aria-label': t('workout.warmupLabel', { v: fmtKg(v) }),
+            onclick: (e) => {
+              warmDone[i] = !warmDone[i];
+              saveDraft();
+              e.currentTarget.classList.toggle('is-done', warmDone[i]);
+              e.currentTarget.setAttribute('aria-pressed', warmDone[i] ? 'true' : 'false');
+              if (warmDone[i]) startRest(store.warmupRestSeconds(), { group: sl.group, slot: sl.code, warmup: true });
+            },
+          }, fmtNum(v)))),
+      )
+    : null;
+  // The workbook derives the warm-up weights from the week's Kg cell: when the working weight changes mid-session
+  // the chips follow it right away (no re-render, so the stepper keeps its state).
+  const paintWarmups = (v) => {
+    if (!warm) return;
+    const vals = engine.warmups(v, sl.warmups);
+    warm.querySelectorAll('.chip--warm').forEach((btn, i) => {
+      const val = vals[i];
+      btn.textContent = val === null || val === undefined ? '' : fmtNum(val);
+      btn.setAttribute('aria-label', t('workout.warmupLabel', { v: fmtKg(val) }));
+    });
+  };
+
+  // Working weight
+  let weightBlock;
+  if (sl.bodyweight) {
+    weightBlock = h('div', { class: 'ex__weight ex__weight--bw' }, h('span', { class: 'ex__weight-label' }, t('workout.bodyweight')));
+  } else {
+    const st = stepper({
+      value: weight,
+      step: 2.5,
+      min: 0,
+      max: 999,
+      decimal: true,
+      size: 'xl',
+      label: t('workout.weight'),
+      unit: 'kg',
+      placeholder: '',
+      fk: `${fkBase}-w`,
+      onChange: (v) => {
+        d.weights[sl.code] = v;
+        saveDraft();
+        paintWarmups(v);
+      },
+      onCommit: (v) => {
+        d.weights[sl.code] = v;
+        saveDraft();
+        ctx.rerender();
+      },
+    });
+    weightBlock = h(
+      'div',
+      { class: ['ex__weight', weight === null && 'is-missing'] },
+      h('span', { class: 'ex__weight-label', id: `${fkBase}-wl` }, t('workout.weight')),
+      st,
+      weight === null ? h('p', { class: 'ex__hint', role: 'note' }, t('workout.weightHint')) : null,
+    );
+  }
+
+  // Set rows
+  const firstOpen = (() => {
+    for (let n = 1; n <= sc.sets; n++) if (!logged.some((x) => x.set_no === n)) return n;
+    return null;
+  })();
+  const rows = [];
+  for (let n = 1; n <= sc.sets; n++) {
+    const row = logged.find((x) => x.set_no === n);
+    rows.push(setRow({ ctx, weekNo, code, sl, sc, n, row, reps, last, isNext: n === firstOpen, fkBase, d }));
+  }
+
+  // Notes
+  const noteSaved = actions.noteOf(weekNo, code, sl.code);
+  const noteValue = d.notes[sl.code] ?? noteSaved;
+  const note = h('textarea', {
+    class: 'textarea',
+    rows: '2',
+    placeholder: t('workout.notesPlaceholder'),
+    'aria-label': `${sl.exercise} ${t('workout.notes')}`,
+    dataset: { fk: `${fkBase}-note` },
+  });
+  note.value = noteValue || '';
+  // Typing only updates the draft; the note is written on blur (quietly: no re-render, the keyboard stays).
+  note.addEventListener('input', () => {
+    d.notes[sl.code] = note.value;
+    saveDraft();
+  });
+  note.addEventListener('blur', () => {
+    // A re-render replaces the field; the detached one must not save (its text lives on in the draft).
+    if (!note.isConnected || renderState.replacing) return;
+    if (d.notes[sl.code] === undefined) return;
+    if (actions.saveNote(weekNo, code, sl.code, d.notes[sl.code], { silent: true })) {
+      delete d.notes[sl.code];
+      saveDraft();
+    }
+  });
+
+  return h(
+    'section',
+    { class: 'ex', dataset: { group: sl.group, slot: sl.code }, 'aria-labelledby': `${fkBase}-name` },
+    head,
+    lastLine,
+    warm,
+    weightBlock,
+    h('ol', { class: 'sets', 'aria-label': fmtScheme(sl.scheme) }, rows),
+    restPanel(sl.code),
+    h('details', {
+      class: 'ex__notes',
+      open: noteValue || d.notesOpen[sl.code] ? true : null,
+      // Remember an opened (still empty) notes field so a re-render does not fold it under the user.
+      ontoggle: (e) => {
+        if (renderState.replacing) return;
+        d.notesOpen[sl.code] = e.currentTarget.open;
+        saveDraft();
+      },
+    },
+      h('summary', { class: 'ex__notes-sum' }, h('span', { html: iconSvg('note', 18), 'aria-hidden': 'true' }), t('workout.notes')),
+      note),
+  );
+}
+
+function setRow({ ctx, weekNo, code, sl, sc, n, row, reps, last, isNext, fkBase, d }) {
+  const fallback = row ? row.reps : defaultReps(sl, sc, n, last);
+  if (reps[n] === undefined || reps[n] === null) reps[n] = fallback;
+  const value = reps[n];
+  const done = !!row;
+  const dirty = () => done && reps[n] !== row.reps;
+
+  const check = h('button', {
+    type: 'button',
+    class: ['set__check', done && 'is-done'],
+    'aria-pressed': done ? 'true' : 'false',
+    'aria-label': done ? t('workout.loggedLabel', { n }) : t('workout.log', { n }),
+    dataset: { fk: `${fkBase}-ok-${n}`, set: n },
+    html: iconSvg('check', 26),
+    onclick: () => logSet(ctx, weekNo, code, sl, n, reps, row, d),
+  });
+  const paintCheck = () => {
+    const isDirty = dirty();
+    check.classList.toggle('is-dirty', isDirty);
+    check.setAttribute('aria-label', isDirty ? t('workout.update', { n }) : done ? t('workout.loggedLabel', { n }) : t('workout.log', { n }));
+  };
+  const st = stepper({
+    value,
+    step: 1,
+    min: 0,
+    max: 200,
+    size: 'm',
+    label: t('workout.repsLabel', { n }),
+    fk: `${fkBase}-r-${n}`,
+    onChange: (v) => {
+      reps[n] = v ?? 0;
+      saveDraft();
+      paintCheck();
+    },
+  });
+  paintCheck();
+  const target = targetText(sc, n);
+  return h(
+    'li',
+    { class: ['set', done && 'is-done', isNext && 'is-next'], dataset: { set: n } },
+    h('div', { class: 'set__label' },
+      h('span', { class: 'set__no' }, t('workout.set', { n })),
+      h('span', { class: 'set__target' }, done && row.weight_kg !== null && row.weight_kg !== undefined ? `@ ${fmtKg(Number(row.weight_kg))}` : target ? t('workout.target', { v: target }) : '')),
+    st,
+    check,
+  );
+}
+
+function logSet(ctx, weekNo, code, sl, n, reps, row, d) {
+  if (row && reps[n] === row.reps) return; // already saved, unchanged
+  const weight = row ? (row.weight_kg === null || row.weight_kg === undefined ? null : Number(row.weight_kg)) : currentWeight(weekNo, code, sl, d);
+  if (!sl.bodyweight && (weight === null || weight === undefined)) {
+    toast(t('workout.needWeight'), { kind: 'error' });
+    const st = document.querySelector('.ex__weight .stepper');
+    st?.querySelector('.stepper__value')?.click();
+    return;
+  }
+  actions.startWorkout(weekNo, code);
+  const out = { week_no: weekNo, workout_code: code, slot_code: sl.code, set_no: n, weight_kg: sl.bodyweight ? null : weight, reps: reps[n] ?? 0 };
+  if (row?.logged_at) out.logged_at = row.logged_at; // a correction keeps when the set was first logged
+  const hasLogged = store.setsFor(weekNo, code, sl.code).length > 0;
+  const pendingNote = d.notes[sl.code];
+  if (!hasLogged && pendingNote && pendingNote.trim()) {
+    out.note = pendingNote.trim();
+    delete d.notes[sl.code];
+  }
+  saveDraft();
+  actions.saveSets([out]);
+  if (!row) {
+    startRest(store.restSeconds(sl.group), { group: sl.group, slot: sl.code });
+    focusNext = `wo-${sl.code}-ok-${n + 1}`;
+  }
+}
+
+async function finish(ctx, weekNo, code, prog) {
+  if (prog.loggedSets === 0) {
+    toast(t('workout.finishDisabled'));
+    return;
+  }
+  const missing = prog.totalSets - prog.loggedSets;
+  if (missing > 0) {
+    const ok = await confirmDialog({
+      title: t('workout.finishTitle'),
+      body: t('workout.finishMissing', { n: missing }),
+      confirmText: t('workout.finishConfirm'),
+    });
+    if (!ok) return;
+  }
+  flushNotes(weekNo, code);
+  setPin(weekNo, code);
+  stopRest();
+  wakelock.release();
+  actions.finishWorkout(weekNo, code);
+  draft = null;
+  saveDraft();
+  window.scrollTo(0, 0);
+}
+
+// ── summary ──
+
+function renderSummary(ctx, weekNo, code) {
+  const w = store.workout(weekNo, code);
+  const isRest = code === 'R1' || code === 'R2';
+  const slots = store.slotsForWorkout(code);
+  const cards = slots.map((sl) => {
+    const rows = store.setsFor(weekNo, code, sl.code);
+    const repsArr = engine.repsBySetNo(rows);
+    const working = engine.workingWeight(store.history(), store.get().program.id, weekNo, sl.code);
+    const setsText = rows.length
+      ? `${fmtReps(repsArr)}${sl.bodyweight || working === null ? '' : ` @ ${fmtKg(working)}`}`
+      : t('summary.noSets');
+    let nextLine = null;
+    if (!isRest && rows.length && !sl.bodyweight) {
+      const ex = engine.nextWeightExplanation(sl, working, repsArr);
+      const arrow = ex.delta === 'up' ? 'arrowUp' : ex.delta === 'down' ? 'arrowDown' : 'arrowRight';
+      nextLine = h(
+        'div',
+        { class: ['next', `next--${ex.delta || 'keep'}`], 'data-delta': ex.delta || '' },
+        h('span', { class: 'next__arrow', html: iconSvg(arrow, 18), 'aria-hidden': 'true' }),
+        h('span', { class: 'next__label' }, t('summary.next')),
+        h('strong', { class: 'next__kg' }, fmtKg(ex.next)),
+        h('span', { class: 'next__reason', 'data-reason': '' }, ex.reason),
+      );
+    }
+    const oneRM = sl.group === 'G1' && rows.length && !sl.bodyweight ? engine.estimate1RM(working, repsArr) : null;
+    return h(
+      'article',
+      { class: 'card sum-card', dataset: { group: sl.group, slot: sl.code } },
+      h('div', { class: 'sum-card__head' },
+        h('h3', { class: 'sum-card__name' }, sl.exercise),
+        schemeChip(sl.scheme)),
+      h('p', { class: ['sum-card__sets', !rows.length && 'is-empty'] }, setsText),
+      nextLine,
+      oneRM !== null ? h('p', { class: 'sum-card__1rm' }, h('span', null, t('summary.oneRM')), h('strong', null, fmtKg(oneRM))) : null,
+    );
+  });
+  return h(
+    'div',
+    { class: 'summary' },
+    h(
+      'header',
+      { class: 'card summary__hero' },
+      h('span', { class: 'summary__icon', html: iconSvg('check', 32), 'aria-hidden': 'true' }),
+      h('div', null,
+        h('h2', { class: 'summary__title' }, t('summary.title', { name: workoutName(code) })),
+        h('p', { class: 'muted' }, isRest ? `${t('workout.restWeekSub')} · ${fmtDate(w?.finished_at)}` : t('summary.sub', { n: weekNo, date: fmtDate(w?.finished_at) })),
+        h('p', { class: 'summary__saved' }, isRest ? t('summary.savedRest') : t('summary.saved'))),
+    ),
+    h('div', { class: 'summary__grid' }, cards),
+    h(
+      'div',
+      { class: 'summary__actions' },
+      h('a', { class: 'btn btn--primary btn--lg', href: href('/home'), 'data-action': 'summary-home', onclick: () => clearPin() }, t('summary.home')),
+      h('a', { class: 'btn btn--secondary btn--lg', href: href(`/week/${weekNo}`) }, t('summary.week')),
+    ),
+  );
+}
+
+function renderSkipped(ctx, weekNo, code) {
+  return h(
+    'div',
+    { class: 'status-screen' },
+    h('div', { class: 'card status-card' },
+      h('span', { class: 'status-card__icon', html: iconSvg('skip', 32), 'aria-hidden': 'true' }),
+      h('h2', { class: 'status-card__title' }, t('workout.skipped')),
+      h('p', { class: 'status-card__body' }, t('workout.skippedBody')),
+      h('div', { class: 'status-card__actions' },
+        h('button', { type: 'button', class: 'btn btn--primary', onclick: () => actions.unskipWorkout(weekNo, code) }, t('workout.unskip')),
+        h('a', { class: 'btn btn--ghost', href: href('/home') }, t('app.home')))),
+  );
+}
+
+function renderClosed() {
+  return h(
+    'div',
+    { class: 'status-screen' },
+    h('div', { class: 'card status-card' },
+      h('h2', { class: 'status-card__title' }, t('workout.notOpen')),
+      h('div', { class: 'status-card__actions' }, h('a', { class: 'btn btn--primary', href: href('/home') }, t('app.home')))),
+  );
+}
+
+export function render(ctx) {
+  const code = ctx.route.params.code;
+  const r = resolve(code);
+  mode = r.mode;
+  if (r.mode === 'summary') return renderSummary(ctx, r.weekNo, code);
+  if (r.mode === 'skipped') return renderSkipped(ctx, r.weekNo, code);
+  if (r.mode === 'closed') return renderClosed();
+  // Session. Opening it starts nothing: the first ✓ writes started_at (logSet).
+  wakelock.acquire();
+  return renderSession(ctx, r.weekNo, code);
+}
+
+function onKey(e) {
+  if (mode !== 'session' || e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey) return;
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if (document.documentElement.classList.contains('has-sheet')) return;
+  if (e.key === 'ArrowRight') document.querySelector('[data-action="next"]:not([disabled])')?.click();
+  if (e.key === 'ArrowLeft') document.querySelector('[data-action="prev"]:not([disabled])')?.click();
+}
+
+export function mounted(el) {
+  document.addEventListener('keydown', onKey);
+  paintRest();
+  if (focusNext) {
+    const target = el.querySelector(`[data-fk="${CSS.escape(focusNext)}"]`);
+    focusNext = null;
+    if (target && document.activeElement && el.contains(document.activeElement)) target.focus({ preventScroll: true });
+  }
+}
+
+export function unmount(el, { leaving }) {
+  document.removeEventListener('keydown', onKey);
+  if (leaving && mode === 'session' && draft) {
+    const [, w, c] = draft.key.split(':');
+    if (store.get().program) flushNotes(Number(w), c);
+  }
+  if (leaving) {
+    if (mode === 'summary') clearPin();
+    wakelock.release();
+  }
+}

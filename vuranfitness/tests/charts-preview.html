@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>charts.js önizleme</title>
+  <link rel="stylesheet" href="../styles/tokens.css">
+  <style>
+    /* Preview only: page chrome and the legend hooks the UI is expected to style. */
+    body { margin: 0; font-family: var(--vf-font); }
+    .theme { background: var(--vf-bg); color: var(--vf-text); padding: 16px 8px; }
+    .theme h1 { font-size: 16px; margin: 0 0 12px 8px; }
+    .grid { display: grid; gap: 12px; grid-template-columns: 1fr; }
+    @media (min-width: 900px) { .grid { grid-template-columns: 1fr 1fr; } }
+    .card { background: var(--vf-surface); border-radius: var(--vf-r); padding: 12px 8px; box-shadow: var(--vf-shadow); min-width: 0; }
+    .card h2 { font-size: 14px; margin: 0 0 8px 8px; color: var(--vf-text); }
+    .mini { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .mini .card p { margin: 0 0 4px 8px; font-size: 12px; color: var(--vf-text-2); }
+    .mini .card strong { display: block; margin: 0 0 4px 8px; font-size: 18px; }
+    .vf-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 8px 0; padding: 0; font-size: 12px; color: var(--vf-text-2); }
+    .vf-legend__item { display: inline-flex; align-items: center; gap: 6px; }
+  </style>
+</head>
+<body>
+  <section class="theme" data-theme="light"><h1>Açık</h1><div class="slot"></div></section>
+  <section class="theme force-dark" data-theme="dark"><h1>Koyu</h1><div class="slot"></div></section>
+  <script type="module">
+    import { lineChart, legend, sparkline, mount, formatKg } from '../app/charts.js';
+
+    // tokens.css switches to dark only through prefers-color-scheme; copy its dark block onto .force-dark.
+    const css = await (await fetch('../styles/tokens.css')).text();
+    const m = css.match(/@media \(prefers-color-scheme: dark\)\s*\{\s*:root\s*\{([\s\S]*?)\}\s*\}/);
+    const st = document.createElement('style');
+    st.textContent = `.force-dark { color-scheme: dark; ${m ? m[1] : ''} } [data-theme="light"] { color-scheme: light; }`;
+    document.head.append(st);
+
+    const wk = (arr) => arr.map((y, i) => ({ x: i + 1, y }));
+    const main = [
+      { id: 'bench', label: 'Fixture Alpha 1RM', color: 'var(--vf-series-1)', points: wk([60, 62.5, 64, null, 66.5, 68, 70, 71.5, 72.5]) },
+      { id: 'squat', label: 'Fixture Golf 1RM', color: 'var(--vf-series-2)', points: wk([80, 84, 87.5, null, 90, 92.5, 95, 96, 97.5]) },
+      { id: 'ohp', label: 'Fixture Mike 1RM', color: 'var(--vf-series-3)', points: wk([40, 41, 42.5, null, 43.5, 45, 45, 46.5, 47.5]) },
+      { id: 'rdl', label: 'Fixture Delta', color: 'var(--vf-series-4)', points: wk([60, 62.5, 65, null, 67.5, 70, 72.5, 75, 77.5]) },
+      { id: 'row', label: 'Fixture Oscar', color: 'var(--vf-series-5)', points: wk([50, 52.5, 52.5, null, 55, 57.5, 57.5, 60, 62.5]) },
+    ];
+    const body = [{ id: 'bw', label: 'Vücut ağırlığı', color: 'var(--vf-series-1)', points: wk([82.4, 82.1, 81.6, 81.8, 81.2, 80.9, 80.5, null, 79.8]) }];
+
+    for (const sec of document.querySelectorAll('.theme')) {
+      const slot = sec.querySelector('.slot');
+      slot.innerHTML = `
+        <div class="grid">
+          <div class="card"><h2>1 tekrar max grafiği</h2><div class="c1"></div><div class="l1"></div></div>
+          <div class="card"><h2>Vücut ağırlığı değişim grafiği</h2><div class="c2"></div></div>
+          <div class="mini"></div>
+          <div class="card"><h2>Boş durum</h2><div class="c3"></div></div>
+        </div>`;
+      const w = (el) => Math.max(320, Math.round(el.clientWidth));
+      const c1 = slot.querySelector('.c1');
+      mount(c1, lineChart({ series: main, weeks: 12, width: w(c1), height: 240, yLabel: 'kg', title: '1 tekrar max grafiği',
+        goals: [{ label: 'Golf hedef', y: 110 }, { label: 'Alpha hedef', y: 85 }] }));
+      mount(slot.querySelector('.l1'), legend(main));
+      const c2 = slot.querySelector('.c2');
+      mount(c2, lineChart({ series: body, weeks: 12, width: w(c2), height: 200, yLabel: 'kg', title: 'Vücut ağırlığı',
+        goals: [{ label: 'Hedef', y: 78 }] }));
+      const mini = slot.querySelector('.mini');
+      for (const s of main.slice(0, 3)) {
+        const last = s.points.filter((p) => p.y != null).at(-1);
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.innerHTML = `<p></p><strong></strong><div class="sp"></div>`;
+        card.querySelector('p').textContent = s.label;
+        card.querySelector('strong').textContent = formatKg(last.y);
+        mini.append(card);
+        mount(card.querySelector('.sp'), sparkline({ points: s.points.map((p) => p.y), width: Math.max(80, card.clientWidth - 16), height: 32, color: s.color }));
+      }
+      const c3 = slot.querySelector('.c3');
+      mount(c3, lineChart({ series: [], weeks: 12, width: w(c3), height: 180, yLabel: 'kg' }));
+    }
+    document.body.dataset.ready = '1';
+  </script>
+</body>
+</html>

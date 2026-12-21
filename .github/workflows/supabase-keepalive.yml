@@ -1,0 +1,33 @@
+name: Supabase Keep-Alive
+
+# Free Supabase projects pause after a week without traffic. One anon read of the public heartbeat
+# table a day keeps the vuranfitness backend awake. The publishable key is public by design and
+# `heartbeat` is the only table anon may read.
+
+on:
+  schedule:
+    - cron: '30 9 * * *'  # every day 09:30 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: GET heartbeat
+        env:
+          SUPABASE_URL: https://vwubvpjidodewzvtqjtf.supabase.co
+          SUPABASE_KEY: sb_publishable_Pyhx-5-wLHw199bcT6URCA_O2Xu6QQY
+        run: |
+          status=$(curl -sS -o body.json -w '%{http_code}' --max-time 30 --retry 2 --retry-delay 10 \
+            -H "apikey: ${SUPABASE_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_KEY}" \
+            "${SUPABASE_URL}/rest/v1/heartbeat?select=id")
+          echo "HTTP ${status}"
+          head -c 300 body.json; echo
+          if [ "${status}" != "200" ]; then
+            echo "::error::Supabase heartbeat returned HTTP ${status}"
+            exit 1
+          fi
