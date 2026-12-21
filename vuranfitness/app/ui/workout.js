@@ -88,12 +88,25 @@ function flushNotes(weekNo, code) {
   saveDraft();
 }
 
+// A killed standalone app drops sessionStorage: write pending notes when the page goes hidden.
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'hidden' || !draft || !draft.key) return;
+    const parts = String(draft.key).split(':');
+    if (parts.length < 3) return;
+    const code = parts[parts.length - 1];
+    const weekNo = Number(parts[parts.length - 2]);
+    if (Number.isFinite(weekNo) && code) flushNotes(weekNo, code);
+  });
+}
+
 /**
  * A weight override was written for (weekNo, slotCode) (Program, Hafta): a weight typed earlier in the session
  * draft would hide it, so drop that draft weight unless the slot already has a logged set that week.
  */
 export function clearDraftWeight(weekNo, slotCode) {
-  const code = store.slot(slotCode)?.workout;
+  const code = store.slot(slotCode)?.workout
+    || (store.get().program?.config?.rest || []).find((r) => r.code === slotCode)?.workout;
   const programId = store.get().program?.id;
   if (!draft || !code || draft.key !== `${programId}:${weekNo}:${code}`) return;
   if (!(slotCode in draft.weights)) return;

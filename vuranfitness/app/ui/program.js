@@ -31,7 +31,10 @@ export function title() {
 export function nextWeekFor(slot) {
   const pos = store.position();
   if (!pos || pos.isRestWeek) return null;
-  const wk = pos.pending.includes(slot.workout) ? pos.weekNo : pos.weekNo + 1;
+  // The current week only while that workout is still open AND this slot has no logged set yet; once a set is
+  // logged the week's weight is fixed by the log, so the override targets the next week.
+  const openNow = pos.pending.includes(slot.workout) && !store.setsFor(pos.weekNo, slot.workout, slot.code).length;
+  const wk = openNow ? pos.weekNo : pos.weekNo + 1;
   return wk <= pos.weeks ? wk : null;
 }
 

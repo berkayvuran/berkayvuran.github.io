@@ -19,8 +19,13 @@ export function title() {
   return t('progress.title');
 }
 
+/** The 1RM lines: the slots the engine charts (config.chart.oneRM, else every G1 slot), in series order. */
 function g1Slots() {
-  return (store.get().program?.config?.slots || []).filter((s) => s.group === 'G1');
+  const slots = store.get().program?.config?.slots || [];
+  const series = store.mainLiftSeries();
+  const codes = series.length ? Object.keys(series[0].g1) : null;
+  if (!codes) return slots.filter((s) => s.group === 'G1');
+  return codes.map((c) => slots.find((s) => s.code === c)).filter(Boolean);
 }
 
 function mainSeries() {
