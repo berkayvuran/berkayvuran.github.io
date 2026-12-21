@@ -9,7 +9,7 @@
  * vuranfitness/tests/sw.test.mjs fails when it is stale or when SHELL misses a file. Run the tool before every deploy.
  *
  * Exercise GIFs: cache-first in their own cache (kept across releases). Other origins and non-GET: never touched. */
-const VERSION = 'vf-dd2ea522a7';
+const VERSION = 'vf-37f861783c';
 const GIF_CACHE = 'vf-gifs-1'; // GIFs never change; kept across shell version bumps.
 const RUNTIME_CACHE = 'vf-runtime'; // offline fallback for in-scope files outside SHELL; dropped on every activate.
 const KEEP = [VERSION, GIF_CACHE];
@@ -29,7 +29,7 @@ const SHELL = [
   'app/charts.js', 'app/timer.js', 'app/audio.js', 'app/wakelock.js', 'app/pwa.js', 'app/gifs.js', 'app/i18n.js',
   'app/actions.js',
   'app/ui/shell.js', 'app/ui/common.js', 'app/ui/login.js', 'app/ui/setup.js', 'app/ui/home.js', 'app/ui/workout.js',
-  'app/ui/program.js', 'app/ui/week.js', 'app/ui/progress.js', 'app/ui/settings.js',
+  'app/ui/player.js', 'app/ui/program.js', 'app/ui/week.js', 'app/ui/progress.js', 'app/ui/settings.js',
   'app/components/dom.js', 'app/components/icons.js', 'app/components/toast.js', 'app/components/sheet.js',
   'app/components/stepper.js', 'app/components/segmented.js', 'app/components/gif.js', 'app/components/table.js',
   'app/components/rest-timer.js',

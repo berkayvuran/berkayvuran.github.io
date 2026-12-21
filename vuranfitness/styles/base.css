@@ -1306,3 +1306,135 @@ button.chip--manual { min-height: 32px; }
 /* ── Mis-tap safety in the session: the next set is named, an opened logged row can be deleted ── */
 .set__nexttag { font-size: var(--vf-fs-label); font-weight: 600; color: var(--vf-accent); line-height: 1.15; }
 .set__remove { grid-column: 1 / -1; justify-self: end; font-size: var(--vf-fs-label); padding: 2px 4px; min-height: 32px; }
+
+/* ── Focus player ── */
+/* The exercise one step at a time (ui/player.js): header, step rail, then one stage (warm-up, set, rest or done)
+   whose single primary action ("Bitti") sits at the bottom of the first screen, in thumb reach. */
+.ex__meta { display: flex; align-items: center; justify-content: space-between; gap: var(--vf-s2); min-width: 0; }
+.ex__meta .ex__last { min-width: 0; }
+.ex__view { flex: none; margin-left: auto; font-size: var(--vf-fs-s); font-weight: 600; white-space: nowrap; }
+
+.player { display: grid; gap: var(--vf-s5); }
+.player__screen { display: flex; flex-direction: column; gap: var(--vf-s3); min-width: 0; }
+.ex__head--compact .ex__titles { gap: 0; }
+.ex__head--compact .ex__name { font-size: var(--vf-fs-l); line-height: 1.2; }
+
+/* Step rail: "Isınma ●●○  Set ●○○○"; done filled, current ringed, the rest hollow. */
+.player__rail { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--vf-s4); min-height: var(--vf-tap); }
+.player__track {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vf-s2);
+  min-height: var(--vf-tap);
+  color: var(--vf-text-2);
+  font-size: var(--vf-fs-label);
+  font-weight: 600;
+}
+.player__track--btn {
+  margin: 0 calc(-1 * var(--vf-s2));
+  padding: 0 var(--vf-s2);
+  border: 0;
+  border-radius: var(--vf-r-s);
+  background: none;
+  font: inherit;
+  font-size: var(--vf-fs-label);
+  font-weight: 600;
+  color: var(--vf-text-2);
+  touch-action: manipulation;
+}
+.player__track--btn:active { background: var(--vf-surface-2); }
+.player__dots { display: inline-flex; align-items: center; gap: 6px; }
+.player__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--vf-text-3);
+  background: transparent;
+  transition: background-color var(--vf-dur) var(--vf-ease), border-color var(--vf-dur) var(--vf-ease), transform var(--vf-dur) var(--vf-ease);
+}
+.player__dot.is-done { background: var(--vf-accent); border-color: var(--vf-accent); }
+/* Another exercise's rest, as a chip at the end of the rail (phone; the desktop keeps it under the list). */
+.rest-chip--rail { margin-left: auto; min-height: var(--vf-tap); background: var(--vf-accent-soft); color: var(--vf-accent-strong); }
+.rest-chip--rail::after { content: none; }
+.player__dot.is-current { border-color: var(--vf-accent); box-shadow: 0 0 0 3px var(--vf-accent-soft); transform: scale(1.2); }
+
+/* Stage: the step in the middle of the free space, the action at its bottom. */
+.player__stage { flex: 1; display: flex; flex-direction: column; gap: var(--vf-s4); min-height: 0; }
+.player__body { display: grid; gap: var(--vf-s3); align-content: center; margin: auto 0; text-align: center; }
+.player__caption {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 2px var(--vf-s2);
+  margin: 0;
+  font-size: var(--vf-fs-l);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.player__caption-extra { display: inline-flex; align-items: center; gap: var(--vf-s2); }
+.player__target { color: var(--vf-text-2); font-weight: 600; font-size: var(--vf-fs-m); }
+.player__big {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.player__big-num { font-size: 76px; font-weight: 700; letter-spacing: -0.03em; }
+.player__big-unit { font-size: var(--vf-fs-l); font-weight: 600; color: var(--vf-text-2); }
+.player__big-reps { margin-left: var(--vf-s2); font-size: var(--vf-fs-xxl); font-weight: 600; color: var(--vf-text-2); letter-spacing: -0.01em; }
+.player__sub { margin: 0; font-size: var(--vf-fs-s); color: var(--vf-text-2); font-variant-numeric: tabular-nums; }
+.player .ex__weight { padding: var(--vf-s2) var(--vf-s3); }
+.player__reps {
+  padding: var(--vf-s2) var(--vf-s3);
+  border-radius: var(--vf-r);
+  background: var(--vf-surface);
+  box-shadow: var(--vf-shadow);
+}
+.player__actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.player__done { min-height: 64px; border-radius: var(--vf-r); font-size: var(--vf-fs-l); font-weight: 700; }
+/* "Sıradaki hareket: <name>" may wrap to two lines: a long exercise name stays whole. */
+.player__done-text { min-width: 0; white-space: normal; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
+.player__done:has(.player__done-text) { padding: var(--vf-s2) var(--vf-s4); font-size: var(--vf-fs-m); }
+.player__hint { margin: 0; text-align: center; font-size: var(--vf-fs-xs); color: var(--vf-text-3); font-variant-numeric: tabular-nums; }
+/* Right after a state swap the new buttons ignore taps for a moment; they still look ready. */
+.player .btn.is-settling { opacity: 1; cursor: default; }
+
+/* Rest: the clock big and centred, the progress line, what comes next, +30 sn and Geç (both secondary). */
+.player__stage--rest { justify-content: center; }
+.player-rest { display: grid; justify-items: center; gap: var(--vf-s3); margin: auto 0; text-align: center; }
+.player-rest[data-rest-enter] { animation: vf-fade var(--vf-dur) var(--vf-ease); }
+.player-rest__title { margin: 0; font-size: var(--vf-fs-m); font-weight: 600; color: var(--vf-text-2); }
+.player-rest__clock {
+  font-size: clamp(80px, 26vw, 120px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  color: var(--vf-text);
+}
+.player-rest__bar { display: block; width: min(100%, 320px); height: 6px; border-radius: 999px; background: var(--vf-accent-soft); overflow: hidden; }
+.player-rest__fill { display: block; height: 100%; border-radius: inherit; background: var(--vf-accent); transform-origin: left center; transition: transform 1s linear; }
+.player-rest__next { display: grid; gap: 2px; margin: var(--vf-s2) 0 0; line-height: 1.25; }
+.player-rest__next:has(> [data-rest-next]:empty) { display: none; }
+.player-rest__label { font-size: var(--vf-fs-label); font-weight: 600; color: var(--vf-text-2); }
+.player-rest__next-text { font-size: var(--vf-fs-l); font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.player-rest__actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--vf-s3); width: 100%; margin-top: var(--vf-s4); }
+.player-rest__btn { min-height: 56px; border-radius: var(--vf-r); font-size: var(--vf-fs-m); font-weight: 700; }
+
+/* Done: a quiet check, the result, next week's weight, then the way on. */
+.player__body--done { justify-items: center; }
+.player__done-mark { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--vf-up); color: var(--vf-accent-ink); }
+.player__done-title { margin: 0; font-size: var(--vf-fs-xl); font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
+.player__done-sets { margin: 0; font-size: var(--vf-fs-l); font-weight: 700; font-variant-numeric: tabular-nums; }
+.player__body--done .next { width: min(100%, 420px); text-align: left; }
+@media (prefers-reduced-motion: reduce) {
+  .player-rest__fill, .player__dot { transition: none; }
+  .player-rest[data-rest-enter] { animation: none; }
+}
+.player__sub-btn { min-height: var(--vf-tap); padding: 0 var(--vf-s2); color: var(--vf-text-2); font-weight: 600; }
+.player__sub-btn:hover { color: var(--vf-accent); }

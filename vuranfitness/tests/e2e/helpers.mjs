@@ -22,20 +22,22 @@ export function emptyProgram() {
 /**
  * Fresh, independent app state: clear storage on the origin, reset the mock (optionally with another program and
  * seeded history), optionally sign in, then reload on `hash` and wait for the screen.
+ * The workout screen opens in the set list ("vf.workoutView" = "list") unless `view: 'focus'` asks for the player.
  */
-export async function fresh(page, base, { program, history, signIn = true, hash = '#/home', waitFor } = {}) {
+export async function fresh(page, base, { program, history, signIn = true, hash = '#/home', waitFor, view = 'list' } = {}) {
   await page.goto(appUrl(base, '#/login'));
   await page.waitForSelector('.layout');
   await page.evaluate(
-    async ({ mock, program, history, signIn }) => {
+    async ({ mock, program, history, signIn, view }) => {
       localStorage.clear();
       sessionStorage.clear();
+      if (view !== 'focus') localStorage.setItem('vf.workoutView', 'list');
       const m = await import(mock);
       m.__mock.reset(program ? { program } : {});
       if (history) m.__mock.seedHistory(history);
       if (signIn) await m.auth.signIn('owner@example.com', 'test');
     },
-    { mock: MOCK, program: program || null, history: history || null, signIn },
+    { mock: MOCK, program: program || null, history: history || null, signIn, view },
   );
   await page.evaluate((h) => {
     history.replaceState(null, '', `${location.pathname}${location.search}${h}`);

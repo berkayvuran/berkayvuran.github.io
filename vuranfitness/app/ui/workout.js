@@ -21,8 +21,9 @@ import { stepper } from '../components/stepper.js';
 import { openSheet, confirmDialog } from '../components/sheet.js';
 import { toast } from '../components/toast.js';
 import { gifThumb } from '../components/gif.js';
-import { restPanel, restChip, startRest, stopRest, restMeta, setRestNext, paint as paintRest } from '../components/rest-timer.js';
+import { restPanel, restChip, startRest, stopRest, restMeta, restRunning, setRestNext, onRest, paint as paintRest } from '../components/rest-timer.js';
 import { renderState } from '../components/dom.js';
+import { playerView, stepOf, markSwap, announceStep } from './player.js';
 import * as store from '../store.js';
 import * as engine from '../engine.js';
 import * as actions from '../actions.js';
@@ -34,11 +35,48 @@ import { workoutName, syncChip } from './shell.js';
 
 const PIN_KEY = 'vf.workout.pin';
 const DRAFT_KEY = 'vf.workout.draft';
+const VIEW_KEY = 'vf.workoutView'; // 'focus' (default: one step at a time, ui/player.js) | 'list' (every set)
 
 let draft = readJSON(DRAFT_KEY) || null; // { key, index, weights, reps, notes, warm, notesOpen, edit }
 let mode = null; // 'session' | 'summary' | 'skipped' | 'closed'
 let focusNext = null;
 let setToast = null; // the "Set n kaydedildi · Geri al" toast; it belongs to the moment, so leaving the exercise closes it
+let session = null; // { ctx, weekNo, code } of the session on screen (auto-advance acts on it only)
+let restOff = null; // unsubscribe of the rest listener, while the workout screen is mounted
+let restSlotWas = null; // the slot whose rest was running at the last paint (null: no rest)
+let lastStep = null; // "<slot>:<step>" the player showed last (scroll to the top and announce on change)
+
+/** How the exercise is shown: the focus player (default) or the full set list. */
+export function viewMode() {
+  try {
+    return localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'focus';
+  } catch {
+    return 'focus';
+  }
+}
+
+function setViewMode(ctx, v) {
+  try {
+    localStorage.setItem(VIEW_KEY, v);
+  } catch {
+    /* private mode */
+  }
+  lastStep = null;
+  ctx.rerender();
+  requestAnimationFrame(() => window.scrollTo(0, 0));
+}
+
+/** The quiet switch between the two views; same spot in both (right of "Geçen hafta"). */
+function viewToggle(ctx) {
+  const focus = viewMode() === 'focus';
+  return h('button', {
+    type: 'button',
+    class: 'link-btn ex__view',
+    'data-action': focus ? 'view-list' : 'view-focus',
+    'aria-label': focus ? t('player.viewListLabel') : t('player.viewFocusLabel'),
+    onclick: () => setViewMode(ctx, focus ? 'list' : 'focus'),
+  }, focus ? t('player.viewList') : t('player.viewFocus'));
+}
 
 function closeSetToast() {
   setToast?.close();
@@ -76,7 +114,13 @@ function clearPin() {
 
 function draftFor(weekNo, code) {
   const key = `${store.get().program.id}:${weekNo}:${code}`;
-  if (!draft || draft.key !== key) draft = { key, index: 0, weights: {}, reps: {}, notes: {}, warm: {}, notesOpen: {}, edit: {} };
+  if (!draft || draft.key !== key) {
+    // A new draft (first open, or the app was killed and sessionStorage dropped) starts on the first exercise that
+    // still has an open set: a resumed workout does not reopen on a finished exercise.
+    const slots = store.slotsForWorkout(code);
+    const open = slots.findIndex((s) => store.setsFor(weekNo, code, s.code).length < store.setCount(s));
+    draft = { key, index: Math.max(0, open), weights: {}, reps: {}, notes: {}, warm: {}, notesOpen: {}, edit: {} };
+  }
   draft.notesOpen ||= {};
   draft.edit ||= {}; // "slot:setNo" of logged sets opened again for a correction
   return draft;
@@ -187,15 +231,10 @@ function renderSession(ctx, weekNo, code) {
   const sl = slots[d.index];
   const prog = store.workoutProgress(weekNo, code);
   const isRest = code === 'R1' || code === 'R2';
+  const focus = viewMode() === 'focus';
+  session = { ctx, weekNo, code };
 
-  const go = (i) => {
-    flushNotes(weekNo, code);
-    closeSetToast();
-    d.index = Math.max(0, Math.min(slots.length - 1, i));
-    saveDraft();
-    ctx.rerender();
-    requestAnimationFrame(() => window.scrollTo(0, 0));
-  };
+  const go = (i) => goTo(ctx, weekNo, code, i);
 
   const isLast = d.index >= slots.length - 1;
   const ownerOfRest = () => {
@@ -253,8 +292,18 @@ function renderSession(ctx, weekNo, code) {
       h('span', { class: 'rest-chip__name', 'data-rest-name': '' })),
     h('span', { class: 'rest-chip__chev', html: iconSvg('chevronRight', 18), 'aria-hidden': 'true' }),
   );
-  const dock = h('div', { class: 'wo__dock', 'data-rest-dock': '' }, restPanel(sl?.code), chip);
+  // The focus player shows this exercise's rest itself (one big clock): the dock keeps only the chip for another
+  // exercise's rest.
+  const dock = h('div', { class: 'wo__dock', 'data-rest-dock': '' }, focus ? null : restPanel(sl?.code), chip);
+  // On the phone the player keeps the bottom free for "Bitti": another exercise's rest shows as a small chip in the
+  // step rail instead of the docked one (phone.css hides the dock in focus mode).
+  let railChip = null;
+  if (focus) {
+    railChip = restChip(ownerOfRest, sl?.code);
+    railChip.classList.add('rest-chip--rail');
+  }
 
+  // In the player "Bitti" is the one primary action: the bottom bar stays secondary there.
   const nav = h(
     'nav',
     { class: 'wo__nav', 'aria-label': t('workout.overview') },
@@ -263,28 +312,190 @@ function renderSession(ctx, weekNo, code) {
     isLast
       ? h('button', {
           type: 'button',
-          class: ['btn', prog.loggedSets ? 'btn--primary' : 'btn--secondary', 'wo__finish-nav'],
+          class: ['btn', prog.loggedSets && !focus ? 'btn--primary' : 'btn--secondary', 'wo__finish-nav'],
           'data-action': 'finish-nav',
           onclick: () => finish(ctx, weekNo, code, prog),
         }, t('workout.finishAction'))
       : h('button', {
           type: 'button',
-          class: ['btn', exerciseComplete(weekNo, code, sl) ? 'btn--primary' : 'btn--secondary'],
+          class: ['btn', exerciseComplete(weekNo, code, sl) && !focus ? 'btn--primary' : 'btn--secondary'],
           'data-action': 'next',
           'aria-label': t('workout.nextLabel'),
           onclick: () => go(d.index + 1),
         }, t('workout.next'), h('span', { class: 'btn__icon', html: iconSvg('chevronRight', 20) })),
   );
 
+  let main = empty(t('progress.noData'));
+  if (sl) main = focus ? playerScreen(ctx, weekNo, code, sl, d, isRest, slots, prog, railChip) : exerciseView(ctx, weekNo, code, sl, d, isRest);
+
   return h(
     'div',
-    { class: 'wo', dataset: { group: groupOf(sl), code, week: weekNo } },
+    { class: ['wo', focus && 'wo--focus'], dataset: { group: groupOf(sl), code, week: weekNo, view: focus ? 'focus' : 'list' } },
     bar,
     h('div', { class: 'wo__body' },
       h('div', { class: 'wo__side' }, overview, dock),
-      sl ? exerciseView(ctx, weekNo, code, sl, d, isRest) : empty(t('progress.noData'))),
+      main),
     nav,
   );
+}
+
+/** Show exercise i of the workout (notes written, the set toast closed, back to the top). */
+function goTo(ctx, weekNo, code, i) {
+  const slots = store.slotsForWorkout(code);
+  const d = draftFor(weekNo, code);
+  flushNotes(weekNo, code);
+  closeSetToast();
+  d.index = Math.max(0, Math.min(slots.length - 1, i));
+  saveDraft();
+  ctx.rerender();
+  requestAnimationFrame(() => window.scrollTo(0, 0));
+}
+
+/** The exercise in the focus player (ui/player.js), wired to the same data paths as the list. */
+function playerScreen(ctx, weekNo, code, sl, d, isRest, slots, prog, railChip) {
+  const fkBase = `wo-${sl.code}`;
+  const sc = engine.parseScheme(sl.scheme);
+  const logged = store.setsFor(weekNo, code, sl.code);
+  const last = isRest ? null : store.lastLog(sl.code, weekNo);
+  const weight = currentWeight(weekNo, code, sl, d);
+  const reps = (d.reps[sl.code] ||= {});
+  const step = stepOf({ sl, d, logged, weight });
+  const meta = restMeta();
+  const resting = !!(meta && meta.slot === sl.code && restRunning());
+  const isLast = d.index >= slots.length - 1;
+  const repsFor = (n) => {
+    if (reps[n] === undefined || reps[n] === null) reps[n] = defaultReps(sl, sc, n, last);
+    return reps[n];
+  };
+  const doneInfo = step.kind === 'done' ? exerciseResult(weekNo, code, sl, isRest) : null;
+
+  return playerView({
+    sl,
+    d,
+    logged,
+    weight,
+    step,
+    resting,
+    isRest,
+    isLast,
+    nextName: isLast ? null : slots[d.index + 1]?.exercise,
+    fkBase,
+    restChip: railChip,
+    head: exerciseHead(ctx, weekNo, sl, isRest, last, fkBase, true),
+    notes: notesField(weekNo, code, sl, d, fkBase),
+    // The weight block shows on set steps, and on warm-up steps once "Değiştir" is tapped (the gym may not have
+    // the planned weight, and the warm-ups derive from the working weight).
+    weightBlock: !sl.bodyweight && (step.kind === 'set' || d.weightEdit?.[sl.code]) ? workingWeightBlock(ctx, weekNo, code, sl, d, weight, fkBase, {}) : null,
+    onEditWeight: () => {
+      (d.weightEdit ||= {})[sl.code] = true;
+      saveDraft();
+      ctx.rerender();
+    },
+    repsFor,
+    setReps: (n, v) => {
+      reps[n] = v;
+      saveDraft();
+    },
+    targetText,
+    restSec: store.restSeconds(sl.group),
+    doneInfo,
+    onWarmDone: (k) => {
+      (d.warm[sl.code] ||= [])[k] = true;
+      saveDraft();
+      startRest(store.warmupRestSeconds(), {
+        group: sl.group, slot: sl.code, name: sl.exercise, warmup: true, warmIndex: k,
+        next: nextUp(weekNo, code, sl, d, { warmIndex: k, numbered: true }),
+      });
+      ctx.rerender();
+    },
+    onSetDone: (n) => {
+      repsFor(n);
+      return logSet(ctx, weekNo, code, sl, n, reps, null, d);
+    },
+    onNext: () => goTo(ctx, weekNo, code, d.index + 1),
+    onFinish: () => finish(ctx, weekNo, code, prog),
+    onShowList: () => setViewMode(ctx, 'list'),
+  });
+}
+
+/** Sets line ("5 / 5 / 5 / 8 @ 52,5 kg") and next-week line of an exercise, as on the summary cards. */
+function exerciseResult(weekNo, code, sl, isRest) {
+  const rows = store.setsFor(weekNo, code, sl.code);
+  const repsArr = engine.repsBySetNo(rows);
+  const working = engine.workingWeight(store.history(), store.get().program.id, weekNo, sl.code);
+  const text = rows.length
+    ? `${fmtReps(repsArr)}${sl.bodyweight || working === null ? '' : ` @ ${fmtKg(working)}`}`
+    : t('summary.noSets');
+  let next = null;
+  if (!isRest && rows.length && !sl.bodyweight) {
+    const ex = engine.nextWeightExplanation(sl, working, repsArr);
+    const arrow = ex.delta === 'up' ? 'arrowUp' : ex.delta === 'down' ? 'arrowDown' : 'arrowRight';
+    next = h(
+      'div',
+      { class: ['next', `next--${ex.delta || 'keep'}`], 'data-delta': ex.delta || '' },
+      h('span', { class: 'next__arrow', html: iconSvg(arrow, 18), 'aria-hidden': 'true' }),
+      h('span', { class: 'next__label' }, t('summary.next')),
+      h('strong', { class: 'next__kg' }, fmtKg(ex.next)),
+      h('span', { class: 'next__reason', 'data-reason': '' }, ex.reason),
+    );
+  }
+  return { rows, repsArr, working, text, next };
+}
+
+// ── focus player: the rest listener (auto-advance) ──
+
+/**
+ * Every paint of the rest timer calls this; only an edge matters (a rest starts, ends or moves to another
+ * exercise). The decision waits for a microtask: stopRest() inside undo / finish / discard paints before the store
+ * changes, and the decision must see the result of the whole action.
+ */
+function onRestPaint(running) {
+  const slot = running ? (restMeta()?.slot ?? '') : null;
+  if (slot === restSlotWas) return;
+  const ended = restSlotWas;
+  restSlotWas = slot;
+  queueMicrotask(() => afterRestEdge(ended, slot));
+}
+
+let waitingForBlur = false;
+
+function afterRestEdge(ended, started) {
+  if (mode !== 'session' || !session || viewMode() !== 'focus') return;
+  // Typing a note while resting: a re-render now would swap the field and drop the keyboard mid-word. Decide once
+  // the field is left (the same rule main.js applies to a background refresh).
+  const a = document.activeElement;
+  if (a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !['checkbox', 'radio', 'button'].includes(a.type))) && a.closest('.wo')) {
+    if (!waitingForBlur) {
+      waitingForBlur = true;
+      a.addEventListener('focusout', () => setTimeout(() => {
+        waitingForBlur = false;
+        afterRestEdge(ended, started);
+      }, 0), { once: true });
+    }
+    return;
+  }
+  const { ctx, weekNo, code } = session;
+  const programId = store.get().program?.id;
+  if (!draft || draft.key !== `${programId}:${weekNo}:${code}`) return; // finished or discarded meanwhile
+  const slots = store.slotsForWorkout(code);
+  const cur = slots[draft.index];
+  if (!cur) return;
+  if (started !== null) {
+    // A rest started (or moved): the exercise it belongs to shows its rest state.
+    if (cur.code === started || cur.code === ended) ctx.rerender();
+    return;
+  }
+  // A rest ended (time up or "Geç"). Only the exercise that rested moves on; elsewhere the chip just goes.
+  if (cur.code !== ended) return;
+  markSwap();
+  if (exerciseComplete(weekNo, code, cur)) {
+    const next = slots.findIndex((s, i) => i > draft.index && store.setsFor(weekNo, code, s.code).length < store.setCount(s));
+    if (next >= 0) {
+      goTo(ctx, weekNo, code, next);
+      return;
+    }
+  }
+  ctx.rerender();
 }
 
 function exerciseComplete(weekNo, code, sl) {
@@ -356,32 +567,7 @@ function exerciseView(ctx, weekNo, code, sl, d, isRest) {
   const weight = currentWeight(weekNo, code, sl, d);
   const reps = (d.reps[sl.code] ||= {});
   const fkBase = `wo-${sl.code}`;
-
-  // Header: the scheme rides on the eyebrow; the chip row stays only for an RPE; last week is plain muted text,
-  // omitted when there is no earlier record.
-  const rpe = rpeBadge(sl.rpe, true);
-  const lastLine = isRest || !last
-    ? null
-    : h(
-        'p',
-        { class: 'ex__last' },
-        h('span', { class: 'ex__last-label' }, t('workout.lastWeek')),
-        h('span', { class: 'ex__last-value' },
-          `${sl.bodyweight || last.weightKg === null ? '' : `${fmtKg(last.weightKg)} · `}${fmtReps(last.reps)}`),
-      );
-  const head = h(
-    'div',
-    { class: 'ex__head' },
-    h(
-      'div',
-      { class: 'ex__titles' },
-      h('p', { class: 'eyebrow ex__eyebrow' }, groupBadge(sl.group), h('span', { class: 'ex__eyebrow-text' }, `${t(`group.${sl.group}`)} · ${fmtScheme(sl.scheme)}`)),
-      h('h2', { class: 'ex__name', id: `${fkBase}-name` }, sl.exercise),
-      rpe ? h('div', { class: 'ex__chips' }, rpe) : null,
-      lastLine,
-    ),
-    gifThumb(sl.exercise, 'ex__gif'),
-  );
+  const head = exerciseHead(ctx, weekNo, sl, isRest, last, fkBase, false);
 
   // Warm-ups: weight chips, each with its rep label when the program config has one ("32,5 × 5").
   const wu = sl.bodyweight ? [] : engine.warmups(weight, sl.warmups);
@@ -438,45 +624,7 @@ function exerciseView(ctx, weekNo, code, sl, d, isRest) {
   };
 
   // Working weight
-  let weightBlock;
-  if (sl.bodyweight) {
-    weightBlock = h('p', { class: 'ex__weight ex__weight--bw' }, h('span', { class: 'ex__weight-label' }, t('workout.bodyweight')));
-  } else {
-    const st = stepper({
-      value: weight,
-      step: 2.5,
-      min: 0,
-      max: 999,
-      decimal: true,
-      size: 'xl',
-      label: t('workout.weight'),
-      unit: 'kg',
-      placeholder: '',
-      fk: `${fkBase}-w`,
-      onChange: (v) => {
-        d.weights[sl.code] = v;
-        saveDraft();
-        paintWarmups(v);
-        refreshNext();
-      },
-      onCommit: (v) => {
-        d.weights[sl.code] = v;
-        saveDraft();
-        ctx.rerender();
-      },
-    });
-    // Dumbbell exercises log the total of both dumbbells (the workbook's convention): say so under the stepper.
-    const isDumbbell = /dumbbell|\bdb\b/i.test(sl.exercise || '');
-    weightBlock = h(
-      'div',
-      { class: ['ex__weight', weight === null && 'is-missing'] },
-      // The "kg" suffix says what the number is: the label stays for screen readers only.
-      h('span', { class: 'ex__weight-label sr-only', id: `${fkBase}-wl` }, t('workout.weight')),
-      st,
-      weight === null ? h('p', { class: 'ex__hint', role: 'note' }, t('workout.weightHint')) : null,
-      isDumbbell ? h('p', { class: 'ex__note', role: 'note' }, t('workout.dumbbellHint')) : null,
-    );
-  }
+  const weightBlock = workingWeightBlock(ctx, weekNo, code, sl, d, weight, fkBase, { paintWarmups, refreshNext });
 
   // Before the first ✓ there is no timer on screen: say what will happen (hidden while a rest runs).
   const restSec = store.restSeconds(sl.group);
@@ -499,7 +647,91 @@ function exerciseView(ctx, weekNo, code, sl, d, isRest) {
     rows.push(setRow({ ctx, weekNo, code, sl, sc, n, row, reps, last, isNext: n === firstOpen, fkBase, d, refreshNext }));
   }
 
-  // Notes
+  return h(
+    'section',
+    { class: 'ex', dataset: { group: sl.group, slot: sl.code }, 'aria-labelledby': `${fkBase}-name` },
+    head,
+    warm,
+    weightBlock,
+    h('ol', { class: 'sets', 'aria-label': fmtScheme(sl.scheme) }, rows),
+    restHint,
+    notesField(weekNo, code, sl, d, fkBase),
+  );
+}
+
+/**
+ * Exercise header: the scheme rides on the eyebrow; the chip row stays only for an RPE (the player shows it with
+ * the set); last week is plain muted text, omitted when there is no earlier record; the view switch sits on its right.
+ */
+function exerciseHead(ctx, weekNo, sl, isRest, last, fkBase, compact) {
+  const rpe = compact ? null : rpeBadge(sl.rpe, true);
+  const lastLine = isRest || !last
+    ? null
+    : h(
+        'p',
+        { class: 'ex__last' },
+        h('span', { class: 'ex__last-label' }, t('workout.lastWeek')),
+        h('span', { class: 'ex__last-value' },
+          `${sl.bodyweight || last.weightKg === null ? '' : `${fmtKg(last.weightKg)} · `}${fmtReps(last.reps)}`),
+      );
+  return h(
+    'div',
+    { class: ['ex__head', compact && 'ex__head--compact'] },
+    h(
+      'div',
+      { class: 'ex__titles' },
+      h('p', { class: 'eyebrow ex__eyebrow' }, groupBadge(sl.group), h('span', { class: 'ex__eyebrow-text' }, `${t(`group.${sl.group}`)} · ${fmtScheme(sl.scheme)}`)),
+      h('h2', { class: 'ex__name', id: `${fkBase}-name` }, sl.exercise),
+      rpe ? h('div', { class: 'ex__chips' }, rpe) : null,
+      h('div', { class: 'ex__meta' }, lastLine, viewToggle(ctx)),
+    ),
+    gifThumb(sl.exercise, 'ex__gif'),
+  );
+}
+
+/** The working-weight block: a big stepper (or the bodyweight line), the missing-weight and dumbbell notes. */
+function workingWeightBlock(ctx, weekNo, code, sl, d, weight, fkBase, { paintWarmups, refreshNext }) {
+  if (sl.bodyweight) {
+    return h('p', { class: 'ex__weight ex__weight--bw' }, h('span', { class: 'ex__weight-label' }, t('workout.bodyweight')));
+  }
+  const st = stepper({
+    value: weight,
+    step: 2.5,
+    min: 0,
+    max: 999,
+    decimal: true,
+    size: 'xl',
+    label: t('workout.weight'),
+    unit: 'kg',
+    placeholder: '',
+    fk: `${fkBase}-w`,
+    onChange: (v) => {
+      d.weights[sl.code] = v;
+      saveDraft();
+      paintWarmups?.(v);
+      refreshNext?.();
+    },
+    onCommit: (v) => {
+      d.weights[sl.code] = v;
+      saveDraft();
+      ctx.rerender();
+    },
+  });
+  // Dumbbell exercises log the total of both dumbbells (the workbook's convention): say so under the stepper.
+  const isDumbbell = /dumbbell|\bdb\b/i.test(sl.exercise || '');
+  return h(
+    'div',
+    { class: ['ex__weight', weight === null && 'is-missing'] },
+    // The "kg" suffix says what the number is: the label stays for screen readers only.
+    h('span', { class: 'ex__weight-label sr-only', id: `${fkBase}-wl` }, t('workout.weight')),
+    st,
+    weight === null ? h('p', { class: 'ex__hint', role: 'note' }, t('workout.weightHint')) : null,
+    isDumbbell ? h('p', { class: 'ex__note', role: 'note' }, t('workout.dumbbellHint')) : null,
+  );
+}
+
+/** The exercise note under a disclosure (written on blur, quietly; see the file comment). */
+function notesField(weekNo, code, sl, d, fkBase) {
   const noteSaved = actions.noteOf(weekNo, code, sl.code);
   const noteValue = d.notes[sl.code] ?? noteSaved;
   const note = h('textarea', {
@@ -524,28 +756,18 @@ function exerciseView(ctx, weekNo, code, sl, d, isRest) {
       saveDraft();
     }
   });
-
-  return h(
-    'section',
-    { class: 'ex', dataset: { group: sl.group, slot: sl.code }, 'aria-labelledby': `${fkBase}-name` },
-    head,
-    warm,
-    weightBlock,
-    h('ol', { class: 'sets', 'aria-label': fmtScheme(sl.scheme) }, rows),
-    restHint,
-    h('details', {
-      class: 'ex__notes',
-      open: noteValue || d.notesOpen[sl.code] ? true : null,
-      // Remember an opened (still empty) notes field so a re-render does not fold it under the user.
-      ontoggle: (e) => {
-        if (renderState.replacing) return;
-        d.notesOpen[sl.code] = e.currentTarget.open;
-        saveDraft();
-      },
+  return h('details', {
+    class: 'ex__notes',
+    open: noteValue || d.notesOpen[sl.code] ? true : null,
+    // Remember an opened (still empty) notes field so a re-render does not fold it under the user.
+    ontoggle: (e) => {
+      if (renderState.replacing) return;
+      d.notesOpen[sl.code] = e.currentTarget.open;
+      saveDraft();
     },
-      h('summary', { class: 'ex__notes-sum' }, h('span', { html: iconSvg('note', 18), 'aria-hidden': 'true' }), t('workout.notes')),
-      note),
-  );
+  },
+    h('summary', { class: 'ex__notes-sum' }, h('span', { html: iconSvg('note', 18), 'aria-hidden': 'true' }), t('workout.notes')),
+    note);
 }
 
 function setRow({ ctx, weekNo, code, sl, sc, n, row, reps, last, isNext, fkBase, d, refreshNext }) {
@@ -637,6 +859,7 @@ function setRow({ ctx, weekNo, code, sl, sc, n, row, reps, last, isNext, fkBase,
   );
 }
 
+/** Save set n (new or corrected) of the exercise; false when nothing could be saved (no working weight yet). */
 function logSet(ctx, weekNo, code, sl, n, reps, row, d) {
   const editKey = `${sl.code}:${n}`;
   if (row && reps[n] === row.reps) {
@@ -646,14 +869,14 @@ function logSet(ctx, weekNo, code, sl, n, reps, row, d) {
       saveDraft();
       ctx.rerender();
     }
-    return;
+    return true;
   }
   const weight = row ? (row.weight_kg === null || row.weight_kg === undefined ? null : Number(row.weight_kg)) : currentWeight(weekNo, code, sl, d);
   if (!sl.bodyweight && (weight === null || weight === undefined)) {
     toast(t('workout.needWeight'), { kind: 'error' });
     const st = document.querySelector('.ex__weight .stepper');
     st?.querySelector('.stepper__value')?.click();
-    return;
+    return false;
   }
   actions.startWorkout(weekNo, code);
   const out = { week_no: weekNo, workout_code: code, slot_code: sl.code, set_no: n, weight_kg: sl.bodyweight ? null : weight, reps: reps[n] ?? 0 };
@@ -679,6 +902,7 @@ function logSet(ctx, weekNo, code, sl, n, reps, row, d) {
       action: { label: t('app.undo'), onClick: () => undoSet(weekNo, code, sl, n, d) },
     });
   }
+  return true;
 }
 
 /** Take back a set logged by mistake: the row goes, the rest it started stops, the stepper keeps its reps. */
@@ -722,7 +946,7 @@ function firstOpenSet(weekNo, code, sl, justLogged = null) {
  * What comes after a rest, for the strip's "Sıradaki" line: the next warm-up (after a warm-up chip), else the
  * next open set of this exercise ("Set 2 · 55 kg × 5"), else the name of the next exercise with an open set, else nothing.
  */
-function nextUp(weekNo, code, sl, d, { justLogged = null, warmIndex = null } = {}) {
+function nextUp(weekNo, code, sl, d, { justLogged = null, warmIndex = null, numbered = false } = {}) {
   const weight = currentWeight(weekNo, code, sl, d);
   if (warmIndex !== null && warmIndex !== undefined && !sl.bodyweight) {
     const vals = engine.warmups(weight, sl.warmups);
@@ -730,6 +954,8 @@ function nextUp(weekNo, code, sl, d, { justLogged = null, warmIndex = null } = {
     const doneWarm = d.warm[sl.code] || [];
     for (let j = warmIndex + 1; j < vals.length; j++) {
       if (doneWarm[j] || vals[j] === null || vals[j] === undefined) continue;
+      // The player numbers its steps ("Isınma 2 · 37,5 kg × 3"); the list's chips carry no number.
+      if (numbered) return wr[j] ? t('player.nextWarm', { k: j + 1, kg: fmtKg(vals[j]), r: wr[j] }) : t('player.nextWarmNoReps', { k: j + 1, kg: fmtKg(vals[j]) });
       return wr[j] ? t('workout.nextWarm', { kg: fmtKg(vals[j]), r: wr[j] }) : t('workout.nextWarmNoReps', { kg: fmtKg(vals[j]) });
     }
   }
@@ -804,25 +1030,7 @@ function renderSummary(ctx, weekNo, code) {
   const missingSets = progNow.totalSets - progNow.loggedSets;
   const savedLine = isRest ? t('summary.savedRest') : missingSets > 0 ? t('summary.savedMissing', { n: missingSets }) : t('summary.saved');
   const cards = slots.map((sl) => {
-    const rows = store.setsFor(weekNo, code, sl.code);
-    const repsArr = engine.repsBySetNo(rows);
-    const working = engine.workingWeight(store.history(), store.get().program.id, weekNo, sl.code);
-    const setsText = rows.length
-      ? `${fmtReps(repsArr)}${sl.bodyweight || working === null ? '' : ` @ ${fmtKg(working)}`}`
-      : t('summary.noSets');
-    let nextLine = null;
-    if (!isRest && rows.length && !sl.bodyweight) {
-      const ex = engine.nextWeightExplanation(sl, working, repsArr);
-      const arrow = ex.delta === 'up' ? 'arrowUp' : ex.delta === 'down' ? 'arrowDown' : 'arrowRight';
-      nextLine = h(
-        'div',
-        { class: ['next', `next--${ex.delta || 'keep'}`], 'data-delta': ex.delta || '' },
-        h('span', { class: 'next__arrow', html: iconSvg(arrow, 18), 'aria-hidden': 'true' }),
-        h('span', { class: 'next__label' }, t('summary.next')),
-        h('strong', { class: 'next__kg' }, fmtKg(ex.next)),
-        h('span', { class: 'next__reason', 'data-reason': '' }, ex.reason),
-      );
-    }
+    const { rows, repsArr, working, text: setsText, next: nextLine } = exerciseResult(weekNo, code, sl, isRest);
     const oneRM = sl.group === 'G1' && rows.length && !sl.bodyweight ? engine.estimate1RM(working, repsArr) : null;
     return h(
       'article',
@@ -906,7 +1114,26 @@ function onKey(e) {
 
 export function mounted(el) {
   document.addEventListener('keydown', onKey);
+  if (mode === 'session' && !restOff) {
+    // From here on the rest timer's paints reach the player (auto-advance). The edge detector starts from the rest
+    // running now, so coming back to the screen is not mistaken for a rest that just ended.
+    restSlotWas = restRunning() ? (restMeta()?.slot ?? '') : null;
+    restOff = onRest(onRestPaint);
+  }
   paintRest();
+  const player = el.querySelector('.player');
+  if (player) {
+    const key = `${player.dataset.slot}:${player.dataset.step}`;
+    if (key !== lastStep) {
+      const first = lastStep === null;
+      lastStep = key;
+      // A new step starts at the top (the toast and the header stay in view); the step is said once.
+      if (!first) window.scrollTo(0, 0);
+      announceStep(player.dataset.announce);
+    }
+  } else {
+    lastStep = null;
+  }
   if (focusNext) {
     const target = el.querySelector(`[data-fk="${CSS.escape(focusNext)}"]`);
     focusNext = null;
@@ -928,5 +1155,9 @@ export function unmount(el, { leaving }) {
   if (leaving) {
     if (mode === 'summary') clearPin();
     wakelock.release();
+    restOff?.();
+    restOff = null;
+    session = null;
+    lastStep = null;
   }
 }

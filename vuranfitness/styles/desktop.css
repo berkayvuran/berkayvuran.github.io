@@ -149,6 +149,12 @@
   .set { grid-template-columns: 120px minmax(0, 1fr) 56px; }
   .set--compact { grid-template-columns: minmax(0, 1fr) var(--vf-tap); }
   .set .stepper { width: 100%; max-width: 300px; justify-self: center; }
+  /* Focus player in the exercise column: the stage keeps a phone-like width, centred under the header. */
+  .player__stage { width: 100%; max-width: 480px; margin: var(--vf-s4) auto 0; }
+  .player__stage--rest { min-height: 420px; }
+  .player .ex__weight .stepper, .player__reps .stepper { max-width: 420px; margin: 0 auto; width: 100%; }
+  .player__track--btn:hover { background: var(--vf-surface-2); }
+  .rest-chip--rail { display: none; }
 
   /* ── Summary ── */
   .summary__grid { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
