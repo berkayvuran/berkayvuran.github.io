@@ -13,7 +13,10 @@ const SERIES_TOKENS = 6;
 const FONT_TICK = 11;
 const FONT_LABEL = 12;
 const CHAR_W = 0.6; // rough average glyph width as a fraction of font size (system sans, digits)
-const LABEL_GAP = 14; // minimum vertical distance between two end labels
+const LABEL_GAP = 15; // minimum vertical distance between two end labels
+const SERIES_DASH = '7 4'; // a dashed series (goal lines use 6 4)
+const PLANNED_DASH = '2 4'; // the stretch towards a planned point
+const PLANNED_TEXT = 'planlanan';
 const EMPTY_TEXT = 'Henüz veri yok';
 const DEFAULT_GOAL_LABEL = 'Hedef';
 
@@ -107,10 +110,11 @@ const textW = (s, size) => String(s).length * size * CHAR_W;
  * @param {{ x: number, y: number, ty?: number }[]} labels mutated: ty = placed y
  * @param {number} top
  * @param {number} bottom
+ * @param {number} [reach=44] labels closer than this sideways can overlap
  */
-function spreadLabels(labels, top, bottom) {
+function spreadLabels(labels, top, bottom, reach = 44) {
   const sorted = [...labels].sort((a, b) => a.y - b.y);
-  const near = (a, b) => Math.abs(a.x - b.x) < 44;
+  const near = (a, b) => Math.abs(a.x - b.x) < reach;
   for (const l of sorted) l.ty = Math.min(Math.max(l.y, top), bottom);
   for (let i = 0; i < sorted.length; i++) {
     for (let j = 0; j < i; j++) {
@@ -154,13 +158,32 @@ function cleanPoints(pts, weeks) {
   if (!Array.isArray(pts)) return [];
   return pts
     .filter((p) => p && isNum(p.x) && p.x >= 1 && p.x <= weeks)
-    .map((p) => ({ x: p.x, y: isNum(p.y) ? p.y : null }))
+    .map((p) => ({ x: p.x, y: isNum(p.y) ? p.y : null, planned: p.logged === false }))
     .sort((a, b) => a.x - b.x);
 }
 
 /**
- * @typedef {{ x: number, y: number|null }} ChartPoint
- * @typedef {{ id: string, label: string, color?: string, points: ChartPoint[] }} ChartSeries
+ * Splits one contiguous run into pieces of the same style: a stretch that touches a planned point is drawn
+ * dashed ("planned"), the rest solid. Consecutive pieces share their joining point.
+ * @param {{ x: number, y: number, planned: boolean }[]} run at least two points
+ * @returns {{ planned: boolean, pts: { x: number, y: number }[] }[]}
+ */
+function styledPieces(run) {
+  const out = [];
+  for (let i = 1; i < run.length; i++) {
+    const planned = run[i - 1].planned || run[i].planned;
+    const last = out[out.length - 1];
+    if (last && last.planned === planned) last.pts.push(run[i]);
+    else out.push({ planned, pts: [run[i - 1], run[i]] });
+  }
+  return out;
+}
+
+/**
+ * @typedef {{ x: number, y: number|null, logged?: boolean }} ChartPoint  logged === false: a planned value
+ *   (hollow dot on a dashed stretch); planned points alone do not count as data
+ * @typedef {{ id: string, label: string, short?: string, color?: string, dash?: boolean, points: ChartPoint[] }} ChartSeries
+ *   short: name put in front of the end label; dash: draw the whole line dashed (e.g. working weights next to 1RM lines)
  * @typedef {{ label?: string, y: number, color?: string }} ChartGoal
  */
 
@@ -198,6 +221,8 @@ export function lineChart({
   const list = (Array.isArray(series) ? series : []).filter(Boolean).map((s, i) => ({
     id: String(s.id ?? `s${i + 1}`),
     label: String(s.label ?? s.id ?? ''),
+    short: s.short ? String(s.short) : '',
+    dash: s.dash === true,
     color: safeColor(s.color, i),
     points: cleanPoints(s.points, nWeeks),
   }));
@@ -210,21 +235,41 @@ export function lineChart({
       color: typeof g.color === 'string' && TOKEN_RE.test(g.color.trim()) ? g.color.trim() : 'var(--vf-text-2)',
     }));
 
-  const values = list.flatMap((s) => s.points.filter((p) => isNum(p.y)).map((p) => p.y));
-  const hasData = values.length > 0;
+  // Only logged values are data: a chart of planned values alone is still empty.
+  const hasData = list.some((s) => s.points.some((p) => isNum(p.y) && !p.planned));
+  const values = hasData ? list.flatMap((s) => s.points.filter((p) => isNum(p.y)).map((p) => p.y)) : [];
   const domain = [...values, ...goalList.map((g) => g.y)];
-  const scale = domain.length
+  let scale = domain.length
     ? niceScale(Math.min(...domain), Math.max(...domain), 5)
     : niceScale(0, 100, 5);
+  // A goal exactly on the lowest tick would be drawn on top of the baseline: give it half a step of room.
+  if (goalList.some((g) => g.y <= scale.min + 1e-9)) {
+    scale = niceScale(Math.min(...domain) - scale.step / 2, Math.max(...domain), 5);
+  }
 
-  // Gutters: left from the longest tick label, right from the longest end label.
+  // Gutters: left from the longest tick label, right from the longest end label ("Name 62,5").
   const tickTexts = scale.ticks.map((t) => formatKg(t, ''));
   const left = Math.ceil(Math.max(...tickTexts.map((t) => textW(t, FONT_TICK)), 14)) + 10;
+  const lastOf = (s) => [...s.points].reverse().find((p) => isNum(p.y));
   const endTexts = list.map((s) => {
-    const last = [...s.points].reverse().find((p) => isNum(p.y));
-    return last ? formatKg(last.y, '') : '';
+    const last = lastOf(s);
+    return last ? `${s.short ? `${s.short} ` : ''}${formatKg(last.y, '')}` : '';
   });
-  const right = hasData ? Math.ceil(Math.max(...endTexts.map((t) => textW(t, FONT_LABEL)), 0)) + 16 : 12;
+  // The labels sit right of each series' last point: reserve only what overflows a plot that reaches the edge
+  // (lines that stop mid-cycle need no gutter at all).
+  let right = 12;
+  for (let pass = 0; hasData && pass < 4; pass++) {
+    const plotW0 = Math.max(1, W - right - left);
+    let grow = 0;
+    list.forEach((s, i) => {
+      const last = lastOf(s);
+      if (!last) return;
+      const x0 = nWeeks === 1 ? left + plotW0 / 2 : left + ((last.x - 1) / (nWeeks - 1)) * plotW0;
+      grow = Math.max(grow, x0 + 9 + textW(endTexts[i], FONT_LABEL) + 4 - W);
+    });
+    if (grow <= 0.5) break;
+    right += Math.ceil(grow);
+  }
   const top = 24;
   const bottom = 26;
   const plotL = left;
@@ -241,8 +286,9 @@ export function lineChart({
   const desc = hasData
     ? list
         .map((s) => {
-          const last = [...s.points].reverse().find((p) => isNum(p.y));
-          return last ? `${s.label}: H${last.x} ${formatKg(last.y, unit)}` : `${s.label}: veri yok`;
+          const last = lastOf(s);
+          if (!last) return `${s.label}: veri yok`;
+          return `${s.label}: H${last.x} ${formatKg(last.y, unit)}${last.planned ? ` (${PLANNED_TEXT})` : ''}`;
         })
         .join('; ')
     : EMPTY_TEXT;
@@ -323,18 +369,28 @@ export function lineChart({
     return out.join('');
   }
 
-  // Lines (one path per contiguous run of at least two points).
+  // Lines: one path per contiguous run of at least two points. A dashed series is dashed throughout; in a solid
+  // series only the stretches that reach a planned point are dashed.
   out.push(`<g class="vf-lines" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">`);
+  const pathD = (pts) => pts.map((p, i) => `${i ? 'L' : 'M'}${r2(sx(p.x))} ${r2(sy(p.y))}`).join('');
   for (const s of list) {
     for (const run of segments(s.points)) {
       if (run.length < 2) continue;
-      const d = run.map((p, i) => `${i ? 'L' : 'M'}${r2(sx(p.x))} ${r2(sy(p.y))}`).join('');
-      out.push(`<path class="vf-line" data-series="${esc(s.id)}" stroke="${s.color}" d="${d}"/>`);
+      if (s.dash || !run.some((p) => p.planned)) {
+        const dash = s.dash ? ` stroke-dasharray="${SERIES_DASH}"` : '';
+        out.push(`<path class="vf-line" data-series="${esc(s.id)}" stroke="${s.color}"${dash} d="${pathD(run)}"/>`);
+        continue;
+      }
+      for (const piece of styledPieces(run)) {
+        const cls = piece.planned ? 'vf-line vf-line--planned' : 'vf-line';
+        const dash = piece.planned ? ` stroke-dasharray="${PLANNED_DASH}"` : '';
+        out.push(`<path class="${cls}" data-series="${esc(s.id)}" stroke="${s.color}"${dash} d="${pathD(piece.pts)}"/>`);
+      }
     }
   }
   out.push(`</g>`);
 
-  // Dots with a surface ring, a bigger transparent hit area and a native tooltip.
+  // Dots with a surface ring, a bigger transparent hit area and a native tooltip. Planned points are hollow.
   out.push(`<g class="vf-points">`);
   for (const s of list) {
     for (const p of s.points) {
@@ -342,23 +398,29 @@ export function lineChart({
       const cx = r2(sx(p.x));
       const cy = r2(sy(p.y));
       const data = `data-series="${esc(s.id)}" data-x="${p.x}" data-y="${r2(p.y)}"`;
+      const dot = p.planned
+        ? `<circle class="vf-dot vf-dot--planned" ${data} cx="${cx}" cy="${cy}" r="3.5" fill="var(--vf-surface)" ` +
+          `stroke="${s.color}" stroke-width="2"/>`
+        : `<circle class="vf-dot" ${data} cx="${cx}" cy="${cy}" r="4" fill="${s.color}" ` +
+          `stroke="var(--vf-surface)" stroke-width="2"/>`;
+      const tip = `${esc(s.label)}, H${p.x}: ${esc(formatKg(p.y, unit))}${p.planned ? ` (${PLANNED_TEXT})` : ''}`;
       out.push(
         `<g class="vf-pt"><circle class="vf-hit" ${data} cx="${cx}" cy="${cy}" r="12" fill="transparent"/>` +
-          `<circle class="vf-dot" ${data} cx="${cx}" cy="${cy}" r="4" fill="${s.color}" ` +
-          `stroke="var(--vf-surface)" stroke-width="2"/>` +
-          `<title>${esc(s.label)}, H${p.x}: ${esc(formatKg(p.y, unit))}</title></g>`,
+          `${dot}<title>${tip}</title></g>`,
       );
     }
   }
   out.push(`</g>`);
 
-  // End labels: value at the last logged point, pushed apart with a leader when displaced.
+  // End labels: "Name value" at the last point, pushed apart (only labels that overlap sideways interact) with
+  // a leader line when displaced.
   const ends = [];
-  for (const s of list) {
-    const last = [...s.points].reverse().find((p) => isNum(p.y));
-    if (last) ends.push({ s, x: sx(last.x), y: sy(last.y), v: last.y });
-  }
-  spreadLabels(ends, plotT, plotB + 8);
+  list.forEach((s, i) => {
+    const last = lastOf(s);
+    if (last) ends.push({ s, x: sx(last.x), y: sy(last.y), v: last.y, planned: last.planned, w: textW(endTexts[i], FONT_LABEL) });
+  });
+  const reach = Math.max(44, ...ends.map((e) => e.w + 8));
+  spreadLabels(ends, plotT, plotB + 8, reach);
   out.push(`<g class="vf-end-labels" fill="var(--vf-text)" font-size="${FONT_LABEL}" font-weight="600">`);
   for (const e of ends) {
     const lx = e.x + 8;
@@ -368,9 +430,11 @@ export function lineChart({
           `stroke="var(--vf-text-3)" stroke-width="1"/>`,
       );
     }
+    const name = e.s.short ? `<tspan class="vf-end-name" fill="var(--vf-text-2)" font-weight="500">${esc(e.s.short)}</tspan> ` : '';
+    const ink = e.planned ? ' fill="var(--vf-text-2)"' : '';
     out.push(
-      `<text class="vf-end-label" data-series="${esc(e.s.id)}" x="${r2(lx + 1)}" y="${r2(e.ty + 4)}">` +
-        `${esc(formatKg(e.v, ''))}</text>`,
+      `<text class="vf-end-label" data-series="${esc(e.s.id)}"${ink} x="${r2(lx + 1)}" y="${r2(e.ty + 4)}">` +
+        `${name}${esc(formatKg(e.v, ''))}</text>`,
     );
   }
   out.push(`</g>`);
@@ -389,11 +453,16 @@ export function legend(series) {
   const list = Array.isArray(series) ? series.filter(Boolean) : [];
   const items = list.map((s, i) => {
     const color = safeColor(s.color, i);
+    // dash: a dashed series; planned: the key of planned values (dotted stretch, hollow dot).
+    const dash = s.planned ? ` stroke-dasharray="${PLANNED_DASH}"` : s.dash ? ' stroke-dasharray="5 3"' : '';
+    const dot = s.planned
+      ? `<circle cx="11" cy="5" r="3" fill="var(--vf-surface)" stroke="${color}" stroke-width="1.5"/>`
+      : `<circle cx="11" cy="5" r="3" fill="${color}"/>`;
     return (
       `<li class="vf-legend__item" data-series="${esc(s.id ?? `s${i + 1}`)}">` +
-      `<svg class="vf-legend__key" width="18" height="10" viewBox="0 0 18 10" aria-hidden="true" focusable="false">` +
-      `<line x1="1" y1="5" x2="17" y2="5" stroke="${color}" stroke-width="2" stroke-linecap="round"/>` +
-      `<circle cx="9" cy="5" r="3" fill="${color}"/></svg>` +
+      `<svg class="vf-legend__key" width="22" height="10" viewBox="0 0 22 10" aria-hidden="true" focusable="false">` +
+      `<line x1="1" y1="5" x2="21" y2="5" stroke="${color}" stroke-width="2" stroke-linecap="${s.dash || s.planned ? 'butt' : 'round'}"${dash}/>` +
+      `${dot}</svg>` +
       `<span class="vf-legend__label">${esc(s.label ?? s.id ?? '')}</span></li>`
     );
   });

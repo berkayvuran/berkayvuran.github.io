@@ -146,6 +146,24 @@ export function warmups(weightKg, count) {
 }
 
 /**
+ * Rep counts shown next to the warm-up weights, from the program's `config.warmupReps` table
+ * ({ "3": [..3 labels..], "2": [..2 labels..] }, labels are strings such as "5" or "1-2"). The table lives in the
+ * program config, not in the app: with no table (or no row for `count`) there are no labels and the chips show
+ * weights only.
+ * @param {number} count number of warm-up sets (0, 2 or 3)
+ * @param {object|null|undefined} config program config
+ * @returns {string[]} one label per warm-up set, [] when unknown
+ */
+export function warmupReps(count, config) {
+  const c = num(count);
+  if (c === null || c <= 0) return [];
+  const table = config?.warmupReps;
+  const row = table && typeof table === 'object' ? table[String(c)] : null;
+  if (!Array.isArray(row) || row.length !== c) return [];
+  return row.map((x) => String(x));
+}
+
+/**
  * Parse a set/rep scheme into the rule that moves the weight.
  *   'Ax5+'  (any 'AxB+')  → { sets: A, kind: 'last_set', target: B, plus: true }
  *   'AxB'   (any plain)  → { sets: A, kind: 'last_set', target: B }          ('3x10', '3x8', '4x10', '5x5')
@@ -358,14 +376,22 @@ export function nextWeightExplanation(slot, w, reps) {
   const inc = num(slot.incrementKg) ?? 0;
   let reason;
   if (sc.kind === 'last_set') {
-    const last = num(list[sc.sets - 1]) ?? 0;
+    const raw = list[sc.sets - 1];
+    const missing = raw === undefined || raw === null; // the last set was never logged (counts as 0 reps)
+    const last = num(raw) ?? 0;
     if (last >= sc.target) reason = `Son set ${last} ≥ ${sc.target} → +${trNum(inc)} kg`;
-    else reason = `Son set ${last} < ${sc.target} → ${delta === 'down' ? '%10 düşüş' : '%10 düşüş, yuvarlanınca aynı kilo'}`;
+    else reason = `${missing ? 'Son set girilmedi' : `Son set ${last} < ${sc.target}`} → ${delta === 'down' ? '%10 düşüş' : '%10 düşüş, yuvarlanınca aynı kilo'}`;
   } else if (sc.kind === 'total_reps') {
     let total = 0;
-    for (let i = 0; i < sc.sets; i++) total += num(list[i]) ?? 0;
+    let missing = 0;
+    for (let i = 0; i < sc.sets; i++) {
+      const raw = list[i];
+      if (raw === undefined || raw === null) missing += 1;
+      total += num(raw) ?? 0;
+    }
+    const note = missing ? ` (${missing} eksik set 0 sayıldı)` : '';
     if (total >= sc.threshold) reason = `Toplam ${total} ≥ ${sc.threshold} → +${trNum(inc)} kg`;
-    else reason = `Toplam ${total} < ${sc.threshold} → aynı kilo`;
+    else reason = `Toplam ${total}${note} < ${sc.threshold} → aynı kilo`;
   } else {
     reason = 'Bu şemada kilo değişmez';
   }
@@ -446,4 +472,49 @@ export function exerciseSeries(program, history, overrides, slotCode) {
     out.push({ weekNo: wk, weightKg, logged });
   }
   return out;
+}
+
+/**
+ * Slots of the next cycle, as the program prescribes it: a new cycle never carries on at the weights the last
+ * one ended on. Two modes:
+ *   'fresh'  (recommended) the last program week becomes the new test set:
+ *            test = { weightKg: working weight of the last week, reps: best reps of the slot's sets that week },
+ *            startWeightKg = startWeight(epley1RM(test), startFactor), startWeightManual = false.
+ *            Assumption: "best" = the most reps across the last week's sets of the slot; for the main lifts that
+ *            is normally the final AMRAP set.
+ *   'week10' startWeightKg = working weight of week 10 (two weeks before the last week), else planned(code, 10),
+ *            startWeightManual = true, test cleared.
+ * Slots without usable data (bodyweight; no weighted set with reps in the last week for 'fresh'; no week-10 weight
+ * for 'week10'), and every slot for an unknown mode, keep startWeightKg, startWeightManual and test as they are.
+ * Returns new slot objects; the program is not modified.
+ * @param {object} program
+ * @param {{workouts?:Array, sets?:Array}} history
+ * @param {'fresh'|'week10'} mode
+ * @param {(slotCode: string, weekNo: number) => number|null} [planned] planned weight of a week, the fallback
+ *   for 'week10' when nothing was logged (the engine cannot read the store; default: none)
+ * @returns {object[]} the slots of the new cycle
+ */
+export function newCycleSlots(program, history, mode, planned = () => null) {
+  const pid = program?.id ?? null;
+  const weeks = weeksOf(program);
+  const baseWeek = Math.max(1, weeks - 2);
+  return slotsOf(program).map((orig) => {
+    const slot = JSON.parse(JSON.stringify(orig));
+    if (slot.bodyweight) return slot;
+    if (mode === 'fresh') {
+      const weightKg = workingWeight(history, pid, weeks, slot.code);
+      const rows = setsOfSlotWeek(history, pid, weeks, slot.code).filter((x) => num(x.weight_kg) !== null);
+      const reps = Math.max(0, ...repsBySetNo(rows));
+      const start = startWeight(epley1RM(weightKg, reps), slot.startFactor);
+      if (weightKg === null || reps <= 0 || start === null) return slot;
+      return { ...slot, test: { weightKg, reps }, startWeightKg: start, startWeightManual: false };
+    }
+    if (mode === 'week10') {
+      let w = workingWeight(history, pid, baseWeek, slot.code);
+      if (w === null && typeof planned === 'function') w = num(planned(slot.code, baseWeek));
+      if (w === null) return slot;
+      return { ...slot, startWeightKg: w, startWeightManual: true, test: { weightKg: null, reps: null } };
+    }
+    return slot;
+  });
 }

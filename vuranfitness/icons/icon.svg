@@ -1,13 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <title>Vuran Fitness</title>
+  <!-- Barbell drawn to survive 29 px: bar 40, wide plates, no collars. Rounded square (rx 112) because the CSS
+       marks (.boot__mark, .login__mark, .nav__mark, .status-card__mark) paint this file directly. The PNGs are
+       rendered from this drawing with a square #bg (rx removed): apple-touch and maskable
+       opaque and square, icon-192/512 with this rx and transparent corners. -->
   <rect id="bg" width="512" height="512" rx="112" fill="#2f5bff"/>
   <g id="mark" fill="#ffffff">
-    <rect x="70" y="244" width="372" height="24" rx="8"/>
-    <rect x="140" y="150" width="44" height="212" rx="14"/>
-    <rect x="328" y="150" width="44" height="212" rx="14"/>
-    <rect x="100" y="186" width="36" height="140" rx="12"/>
-    <rect x="376" y="186" width="36" height="140" rx="12"/>
-    <rect x="188" y="230" width="12" height="52" rx="4"/>
-    <rect x="312" y="230" width="12" height="52" rx="4"/>
+    <rect x="76" y="236" width="360" height="40" rx="20"/>
+    <rect x="136" y="140" width="56" height="232" rx="20"/>
+    <rect x="320" y="140" width="56" height="232" rx="20"/>
+    <rect x="88" y="182" width="40" height="148" rx="16"/>
+    <rect x="384" y="182" width="40" height="148" rx="16"/>
   </g>
 </svg>

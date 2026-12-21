@@ -20,7 +20,7 @@
     border-right: 1px solid var(--vf-border);
   }
   .nav__brand { display: flex; align-items: center; gap: var(--vf-s3); padding: 0 var(--vf-s2); }
-  .nav__mark { width: 36px; height: 36px; border-radius: var(--vf-r-s); box-shadow: none; }
+  .nav__mark { width: 36px; height: 36px; box-shadow: none; }
   .nav__name { font-size: var(--vf-fs-l); font-weight: 800; letter-spacing: -0.02em; }
   .nav__list { display: grid; gap: 2px; }
   .nav__item {
@@ -38,7 +38,7 @@
   .nav__icon { display: inline-flex; }
   .nav__icon svg { width: 20px; height: 20px; }
   .nav__item:hover { background: var(--vf-surface-2); color: var(--vf-text); }
-  .nav__item[aria-current="page"] { background: var(--vf-accent-soft); color: var(--vf-accent); }
+  .nav__item[aria-current="page"] { background: var(--vf-accent-soft); color: var(--vf-accent-strong); }
   .nav__foot { margin-top: auto; padding: 0 var(--vf-s2); }
   .nav__foot .sync-chip { width: 100%; justify-content: flex-start; min-height: var(--vf-tap); }
   .topbar .sync-chip { display: none; }
@@ -74,7 +74,7 @@
   .btn--primary:hover:not(:disabled) { background: var(--vf-accent-strong); }
   .btn--secondary:hover:not(:disabled) { background: var(--vf-surface-3); }
   .btn--ghost:hover:not(:disabled) { background: var(--vf-accent-soft); }
-  .btn--danger:hover:not(:disabled) { background: var(--vf-down); color: var(--vf-accent-ink); }
+  .btn--danger:hover:not(:disabled) { background: var(--vf-down-text); color: var(--vf-accent-ink); }
   .icon-btn:hover, .stepper__btn:hover:not(:disabled) { background: var(--vf-surface-3); }
   .link-btn:hover, .link:hover { text-decoration: underline; }
   .pill__link:hover { border-color: var(--vf-border-strong); }
@@ -83,11 +83,25 @@
   .tbl tbody tr:hover > * { background: var(--vf-surface-2); }
   .tbl--cycle tr.is-current:hover > * { background: var(--vf-accent-soft); }
   .gif-thumb:hover { border-color: var(--vf-border-strong); }
-  .set__check:hover { border-color: var(--grp); }
+  .set__check:hover { border-color: var(--vf-accent); }
+  .set__summary:hover { background: var(--vf-surface-2); }
+  .rest-chip--dock:hover { background: var(--vf-surface-2); }
   .sync-chip:hover { border-color: var(--vf-border-strong); }
 
-  /* ── Home: hero + body weight left, workout card right ── */
-  .home { grid-template-columns: minmax(300px, 5fr) 7fr; align-items: start; gap: var(--vf-s5); }
+  /* ── Home: hero + body weight + week link left, workout card right (DOM order is the phone order) ── */
+  .home {
+    grid-template-columns: minmax(300px, 5fr) 7fr;
+    grid-template-areas: "hero main" "bw main" "link main" ". main";
+    grid-template-rows: auto auto auto 1fr;
+    align-items: start;
+    gap: var(--vf-s4) var(--vf-s5);
+  }
+  .home__hero { grid-area: hero; }
+  .home__main { grid-area: main; }
+  .home__bw { grid-area: bw; }
+  .home > .week-link { grid-area: link; }
+  .home__cards { align-items: start; }
+  .pick-list__row:hover { background: var(--vf-surface-3); }
   .home__cards { grid-template-columns: 1fr 1fr; }
   .wcard { padding: var(--vf-s5); }
   .wcard__actions { grid-template-columns: 1fr; }
@@ -113,14 +127,27 @@
   .wo__title { font-size: var(--vf-fs-xl); }
   .wo__bar .icon-btn { margin-left: calc(-1 * var(--vf-s2)); }
   .wo__body { display: grid; grid-template-columns: 300px minmax(0, 720px); gap: var(--vf-s6); align-items: start; }
-  .wo__overview { position: sticky; top: var(--vf-s5); padding: var(--vf-s2); border-radius: var(--vf-r); background: var(--vf-surface); border: 1px solid var(--vf-border); }
+  .wo__side { position: sticky; top: var(--vf-s5); }
+  .wo__overview { padding: var(--vf-s2); border-radius: var(--vf-r); background: var(--vf-surface); box-shadow: var(--vf-shadow); }
   .wo__nav { margin-left: calc(300px + var(--vf-s6)); max-width: 720px; }
   .wo__pos { display: none; }
-  .rest { position: sticky; bottom: var(--vf-s4); z-index: 5; }
+  /* The rest strip docks under the exercise list: it never covers the sets or the nav. */
+  .wo__dock { display: grid; }
+  .wo__dock .rest {
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: var(--vf-s3);
+    padding: var(--vf-s4);
+    border-radius: var(--vf-r);
+    box-shadow: var(--vf-shadow);
+  }
+  .wo__dock .rest__actions { grid-column: 1 / -1; }
+  .wo__dock .rest__actions .btn { flex: 1; }
+  .wo__dock .rest-chip--dock { border-radius: var(--vf-r); box-shadow: inset 0 3px 0 var(--vf-accent-soft), var(--vf-shadow); overflow: hidden; }
   .ex__gif { width: 120px; height: 120px; }
   .ex__name { font-size: var(--vf-fs-xxl); }
   .ex__weight .stepper { width: 100%; max-width: 460px; margin: 0 auto; }
   .set { grid-template-columns: 120px minmax(0, 1fr) 56px; }
+  .set--compact { grid-template-columns: minmax(0, 1fr) var(--vf-tap); }
   .set .stepper { width: 100%; max-width: 300px; justify-self: center; }
 
   /* ── Summary ── */
@@ -129,28 +156,43 @@
 
   /* ── Program table ── */
   .tbl--program td, .tbl--program th { padding: var(--vf-s2); }
-  .tbl--program .col-ex { min-width: 220px; }
-  .tbl--program .col-ex .picker { min-width: 200px; }
-  .tbl--program .input--cell { width: 108px; }
-  .tbl--program .input--narrow { width: 72px; }
-  .tbl--program .col-next { min-width: 150px; }
   .tbl--program .input__control { min-height: 38px; font-size: var(--vf-fs-s); }
   .tbl--program .select__control { min-height: 38px; font-size: var(--vf-fs-s); }
+  /* Numbers read as a sheet, not a wall of boxes: a field shows its frame on hover and focus only. */
+  .tbl--program .input__control:not(:focus) { border-color: transparent; background: transparent; }
+  .tbl--program .input__control:hover:not(:focus) { border-color: var(--vf-border-strong); background: var(--vf-surface); }
+  .tbl--program .input--override .input__control:not(:focus) { background: var(--vf-accent-soft); }
+  .tbl--program .input__control { padding: 0 var(--vf-s2); }
   .tbl--program .next-cell__meta { min-height: 0; }
   .tbl--program .link-btn { min-height: 28px; }
-  .program__weeks .seg { max-width: 640px; }
 
   /* ── Week: dense, editable ── */
-  .tbl--week th, .tbl--week td { padding: 6px var(--vf-s3); }
-  .tbl--week .col-ex { min-width: 220px; }
+  .tbl--week th, .tbl--week td { padding: 6px var(--vf-s2); }
+  .tbl--week th:first-child, .tbl--week td:first-child { padding-left: var(--vf-s3); }
   .week__switch { max-width: 640px; }
 
-  /* ── Progress ── */
-  .progress__charts { grid-template-columns: 3fr 2fr; align-items: start; }
+  /* ── Progress: both charts as tall as the row; the body-weight chart fills its card ── */
+  .progress__charts { grid-template-columns: 3fr 2fr; align-items: stretch; }
+  .progress__charts .chart-card { display: flex; flex-direction: column; }
+  .progress__charts .chart { flex: 1 1 auto; }
   .lift-cards { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--vf-s4); }
 
-  /* ── Settings: two columns of sections ── */
-  .settings { grid-template-columns: 1fr 1fr; align-items: start; }
+  /* ── Settings: two balanced columns of sections, no hole under the shorter one ── */
+  .settings { display: block; columns: 2; column-gap: var(--vf-s5); }
+  .settings > .section { break-inside: avoid; margin-bottom: var(--vf-s5); }
+}
+
+/* 900-1279 px (a laptop, a narrow window): the sidebar becomes a 72 px icon rail so the tables fit. */
+@media (min-width: 900px) and (max-width: 1279.98px) {
+  :root { --vf-sidebar-w: 72px; }
+  .nav { padding-left: var(--vf-s2); padding-right: var(--vf-s2); align-items: stretch; }
+  .nav__brand { justify-content: center; padding: 0; }
+  .nav__name, .nav__label { display: none; }
+  .nav__item { justify-content: center; padding: 0; }
+  .nav__foot { padding: 0; }
+  .nav__foot .sync-chip { justify-content: center; padding: 0; }
+  .nav__foot .sync-chip__text { display: none; }
+  .topbar, .banner-slot, .view { padding-left: var(--vf-s5); padding-right: var(--vf-s5); }
 }
 
 @media (min-width: 1280px) {

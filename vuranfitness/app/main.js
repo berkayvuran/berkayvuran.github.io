@@ -22,7 +22,7 @@ import * as weekScreen from './ui/week.js';
 import * as progressScreen from './ui/progress.js';
 import * as settingsScreen from './ui/settings.js';
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';
 
 const SCREENS = {
   login: loginScreen,

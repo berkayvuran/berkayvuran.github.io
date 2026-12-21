@@ -152,6 +152,9 @@ function renderNav(routeName) {
         class: ['nav__item', n.desktopOnly && 'nav__item--desktop'],
         href: href(path),
         'aria-current': active ? 'page' : null,
+        // The 900-1279 px sidebar is an icon rail with the labels hidden: name and tooltip stay.
+        'aria-label': t(n.label),
+        title: t(n.label),
         dataset: { nav: n.key },
       },
       h('span', { class: 'nav__icon', html: iconSvg(n.icon, 24) }),
@@ -167,7 +170,9 @@ function renderNav(routeName) {
 }
 
 function renderBanner(routeName) {
-  const act = routeName === 'workout' ? null : store.activeWorkout();
+  // Not on the workout itself, and not on the week table: there the block already says "Başladı", and a banner
+  // appearing after the first edited cell would push the table down under the cursor.
+  const act = routeName === 'workout' || routeName === 'week' ? null : store.activeWorkout();
   if (!act) {
     replaceChildren(bannerSlot);
     return;

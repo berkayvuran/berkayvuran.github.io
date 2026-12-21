@@ -43,15 +43,14 @@ function soundSwitch() {
         audio.setEnabled(on);
         if (on) audio.unlock();
         btn.setAttribute('aria-checked', on ? 'true' : 'false');
-        state.textContent = on ? t('settings.on') : t('settings.off');
         const s = store.get().settings;
         actions.saveSettings({ ...s, sound: on });
       },
     },
     h('span', { class: 'switch__thumb', 'aria-hidden': 'true' }),
   );
-  const state = h('span', { class: 'switch__state', 'aria-hidden': 'true' }, audio.isEnabled() ? t('settings.on') : t('settings.off'));
-  return h('span', { class: 'switch-wrap' }, state, btn);
+  // The switch itself shows on / off (aria-checked for assistive tech): no "Açık" word beside it.
+  return h('span', { class: 'switch-wrap' }, btn);
 }
 
 function csvCell(v) {
@@ -117,7 +116,7 @@ function goals(ctx) {
 
 export function render(ctx) {
   const s = store.get();
-  const rs = { G1: 120, G2: 90, G3: 60, G4: 60, warmup: 30, ...(s.program?.config?.restSeconds || {}) };
+  const rs = { ...store.DEFAULT_REST, ...(s.program?.config?.restSeconds || {}) };
   const sync = currentSync();
   const restSummary = ['G1', 'G2', 'G3', 'G4'].map((g) => `${g} ${rs[g]} ${t('app.sn')}`).join(' · ') + ` · ${t('program.restWarmup')} ${rs.warmup} ${t('app.sn')}`;
   const email = s.session?.user?.email || '';
@@ -181,10 +180,11 @@ export function render(ctx) {
       h('div', { class: 'card list-card' },
         email ? row(t('settings.signedInAs'), h('span', { class: 'set-row__value' }, email)) : null,
         row(t('settings.version'), h('span', { class: 'set-row__value num-text', 'data-version': '' }, ctx.version)),
-        h('div', { class: 'set-row' },
+        // Signing out is rare: a quiet text button at the end of the row, not the loudest thing on the page.
+        h('div', { class: 'set-row set-row--end' },
           h('button', {
             type: 'button',
-            class: 'btn btn--danger btn--block',
+            class: 'link-btn link-btn--danger',
             'data-action': 'sign-out',
             onclick: async () => {
               const ok = await confirmDialog({ title: t('settings.signOutTitle'), body: t('settings.signOutBody'), confirmText: t('settings.signOut'), danger: true });

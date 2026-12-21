@@ -1,46 +1,63 @@
-/* vuranfitness design tokens. Every colour, size and radius used by the app comes from here. */
+/* vuranfitness design tokens. Every colour, size and radius used by the app comes from here.
+   Contrast gate: node vuranfitness/tools/contrast-check.mjs (also run by tests/contrast.test.mjs). Every text pair
+   it lists must reach WCAG 4.5:1 and every UI pair 3:1 in both schemes; change a colour here, run the gate. */
 :root {
   color-scheme: light dark;
 
-  /* Surfaces & text (light) */
-  --vf-bg: #f4f5fa;
+  /* Surfaces & text (light). Materials follow the iOS grouped style: a light grey page, white cards, no outlines. */
+  --vf-bg: #f2f2f7;
   --vf-surface: #ffffff;
-  --vf-surface-2: #eceef6;
-  --vf-surface-3: #e1e4ef;
+  --vf-surface-2: #efeff4; /* fills on a card: fields, chips, secondary buttons */
+  --vf-surface-3: #e3e3e8; /* tracks, grips */
   --vf-text: #0f1424;
   --vf-text-2: #4a5270;
-  --vf-text-3: #8a91ab;
-  --vf-border: rgba(15, 20, 36, 0.08);
+  --vf-text-3: #5f6884; /* hints and captions; passes 4.5 on bg, surface and surface-2 */
+  --vf-text-4: #8a91ab; /* placeholders and disabled states ONLY: below 4.5, never for content */
+  --vf-border: rgba(15, 20, 36, 0.08); /* in-list separators only */
   --vf-border-strong: rgba(15, 20, 36, 0.16);
+  --vf-field-border: rgba(15, 20, 36, 0.5); /* field outline on hover; >= 3:1 against the surface */
+  --vf-field-fill: rgba(118, 118, 128, 0.12); /* translucent so a field reads on a card AND on the page bg */
   --vf-overlay: rgba(15, 20, 36, 0.45);
 
   /* Brand */
   --vf-accent: #2f5bff;
-  --vf-accent-strong: #1f46d6;
-  --vf-accent-ink: #ffffff;
-  --vf-accent-soft: rgba(47, 91, 255, 0.12);
+  --vf-accent-strong: #1f46d6; /* text drawn on --vf-accent-soft */
+  --vf-accent-ink: #ffffff; /* ink on every vivid fill: accent buttons, group fills, the check glyph on up/keep */
+  --vf-accent-soft: rgba(47, 91, 255, 0.1);
+  --vf-toast-action: #409cff; /* the toast inverts the scheme, so its action uses the other scheme's accent */
 
-  /* Outcome colours: next week's weight goes up / stays / drops (the Excel's three cases) */
+  /* Outcome colours: next week's weight goes up / stays / drops (the Excel's three cases).
+     The vivid value is for fills, dots and rings (3:1 UI); the *-text value is for words, on white or on the tint. */
   --vf-up: #17995a;
-  --vf-up-soft: rgba(23, 153, 90, 0.14);
+  --vf-up-text: #0f7341;
+  --vf-up-soft: rgba(23, 153, 90, 0.12);
   --vf-keep: #b4781b;
-  --vf-keep-soft: rgba(180, 120, 27, 0.14);
+  --vf-keep-text: #855810;
+  --vf-keep-soft: rgba(180, 120, 27, 0.12);
   --vf-down: #d6453f;
-  --vf-down-soft: rgba(214, 69, 63, 0.14);
+  --vf-down-text: #b82e28;
+  --vf-down-soft: rgba(214, 69, 63, 0.12);
 
-  /* Exercise groups G1..G4 (main lift → accessories) */
+  /* Exercise groups G1..G4 (main lift → accessories): blue, raspberry, teal, orange. No purple.
+     Drawn as solid fills with --vf-accent-ink and always with the "G1".."G4" text, so colour is never the only key
+     (G2 sits near --vf-down and G4 near --vf-keep in hue; the badge text and the shape tell them apart). */
   --vf-g1: #2f5bff;
-  --vf-g2: #7a3cff;
-  --vf-g3: #0f9d9a;
-  --vf-g4: #c2651a;
+  --vf-g2: #b43368;
+  --vf-g3: #067272;
+  --vf-g4: #a74d02;
 
-  /* Chart series (categorical, fixed order; validated with the dataviz validator on #ffffff and #131a2e:
-     lightness band, chroma floor, adjacent CVD and normal-vision separation, 3:1 contrast all pass).
+  /* Chart series (categorical, fixed order, no purple). Checked with the dataviz validator (validate_palette.js,
+     adjacent-pair mode, the mode charts use) on 2026-12-21: light on #ffffff and dark on #1c1c1e both pass every
+     check (lightness band, chroma floor, adjacent CVD worst 12.6 light / 12.8 dark, normal-vision worst
+     20.2 / 18.6, 3:1 contrast). In all-pairs mode both sets have non-adjacent near pairs (6↔2 in both schemes,
+     5↔3 under deutan in dark), so a chart must not rely on colour alone when it draws more than three lines.
+     The group colours above fail the all-pairs check too (G2↔G3 CVD 5.9 light, G2↔G4 normal 13.4 light /
+     13.9 dark); that is accepted because a group is always named in text.
      No red or gray slot: red is --vf-down (status), gray reads as "other". Keep 6. */
   --vf-series-1: #2f5bff;
   --vf-series-2: #e2621f;
   --vf-series-3: #00a383;
-  --vf-series-4: #6a4ce2;
+  --vf-series-4: #853e17;
   --vf-series-5: #d9578f;
   --vf-series-6: #b88000;
   --vf-grid: rgba(15, 20, 36, 0.08);
@@ -49,6 +66,7 @@
   --vf-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --vf-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --vf-fs-xs: 12px;
+  --vf-fs-label: 13px; /* small sentence-case labels: 13px, weight 600, tracking 0, --vf-text-2 */
   --vf-fs-s: 14px;
   --vf-fs-m: 16px;
   --vf-fs-l: 20px;
@@ -57,7 +75,7 @@
   --vf-fs-num: 44px; /* weight / timer digits */
   --vf-lh: 1.35;
 
-  /* Spacing & shape */
+  /* Spacing & shape. One radius per role: controls 12, cards and rows 20, sheets 28; capsules only for chips. */
   --vf-s1: 4px;
   --vf-s2: 8px;
   --vf-s3: 12px;
@@ -65,12 +83,12 @@
   --vf-s5: 24px;
   --vf-s6: 32px;
   --vf-s7: 48px;
-  --vf-r-s: 10px;
-  --vf-r: 16px;
-  --vf-r-l: 24px;
+  --vf-r-s: 12px;
+  --vf-r: 20px;
+  --vf-r-l: 28px;
   --vf-tap: 44px;
-  --vf-shadow: 0 1px 2px rgba(15, 20, 36, 0.05), 0 8px 24px rgba(15, 20, 36, 0.06);
-  --vf-shadow-l: 0 12px 40px rgba(15, 20, 36, 0.14);
+  --vf-shadow: 0 1px 2px rgba(15, 20, 36, 0.04);
+  --vf-shadow-l: 0 12px 40px rgba(15, 20, 36, 0.14); /* sheets and floating panels only */
 
   /* Safe areas (iOS standalone) */
   --vf-safe-top: env(safe-area-inset-top, 0px);
@@ -86,45 +104,57 @@
   --vf-dur: 180ms;
 }
 
+/* Dark: iOS grouped greys (black page, #1c1c1e cards), elevation by lightness instead of shadows.
+   The accent is Apple's increased-contrast dark blue #409cff: #0a84ff and #4f86ff both fall under 4.5 on
+   --vf-surface-2 (3.82 and 4.11). White text cannot reach 4.5 on any blue light enough to read as text on these
+   greys, so the ink on every vivid fill (accent buttons, group fills, the check glyph on up/keep) is black, one
+   token for all of them (--vf-accent-ink); a separate "text on accent" token would hold the same value. */
 @media (prefers-color-scheme: dark) {
   :root {
-    --vf-bg: #0b1020;
-    --vf-surface: #131a2e;
-    --vf-surface-2: #1b2440;
-    --vf-surface-3: #243052;
-    --vf-text: #e8ebf5;
-    --vf-text-2: #aab2c8;
-    --vf-text-3: #6e7892;
+    --vf-bg: #000000;
+    --vf-surface: #1c1c1e;
+    --vf-surface-2: #2c2c2e;
+    --vf-surface-3: #3a3a3c;
+    --vf-text: #f2f2f7;
+    --vf-text-2: #aeaeb2;
+    --vf-text-3: #98989f;
+    --vf-text-4: #6e6e73;
     --vf-border: rgba(255, 255, 255, 0.08);
-    --vf-border-strong: rgba(255, 255, 255, 0.18);
+    --vf-border-strong: rgba(255, 255, 255, 0.16);
+    --vf-field-border: rgba(255, 255, 255, 0.35);
+    --vf-field-fill: rgba(118, 118, 128, 0.24);
     --vf-overlay: rgba(0, 0, 0, 0.6);
 
-    --vf-accent: #6f8dff;
-    --vf-accent-strong: #8aa2ff;
-    --vf-accent-ink: #0b1020;
-    --vf-accent-soft: rgba(111, 141, 255, 0.18);
+    --vf-accent: #409cff;
+    --vf-accent-strong: #80bcff;
+    --vf-accent-ink: #000000;
+    --vf-accent-soft: rgba(64, 156, 255, 0.14);
+    --vf-toast-action: #1f46d6;
 
     --vf-up: #3ccc85;
-    --vf-up-soft: rgba(60, 204, 133, 0.16);
+    --vf-up-text: #3ccc85;
+    --vf-up-soft: rgba(60, 204, 133, 0.12);
     --vf-keep: #e3ab4a;
-    --vf-keep-soft: rgba(227, 171, 74, 0.16);
+    --vf-keep-text: #e3ab4a;
+    --vf-keep-soft: rgba(227, 171, 74, 0.12);
     --vf-down: #ff6f6a;
-    --vf-down-soft: rgba(255, 111, 106, 0.16);
+    --vf-down-text: #ff6f6a;
+    --vf-down-soft: rgba(255, 111, 106, 0.12);
 
-    --vf-g1: #6f8dff;
-    --vf-g2: #a884ff;
-    --vf-g3: #3fc3bf;
-    --vf-g4: #e8954f;
+    --vf-g1: #409cff;
+    --vf-g2: #ea6695;
+    --vf-g3: #07a4a4;
+    --vf-g4: #e27429;
 
-    --vf-series-1: #6f8dff;
+    --vf-series-1: #409cff;
     --vf-series-2: #e76624;
     --vf-series-3: #00a888;
-    --vf-series-4: #9887ef;
+    --vf-series-4: #a05a28;
     --vf-series-5: #e24d8b;
     --vf-series-6: #d28e05;
     --vf-grid: rgba(255, 255, 255, 0.08);
 
-    --vf-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.35);
+    --vf-shadow: none;
     --vf-shadow-l: 0 12px 40px rgba(0, 0, 0, 0.5);
   }
 }

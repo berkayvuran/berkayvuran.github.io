@@ -10,7 +10,7 @@ import * as store from '../store.js';
 import * as actions from '../actions.js';
 import { href } from '../router.js';
 import { t, fmtKg, todayISO } from '../i18n.js';
-import { groupBadge, schemeChip } from './common.js';
+import { groupBadge, schemeChip, bodyweightToken } from './common.js';
 import { workoutName } from './shell.js';
 
 const ui = { editingBw: false };
@@ -38,7 +38,9 @@ function pills(pos) {
         h('a', { class: 'pill__link', href: href(`/workout/${code}`), 'aria-label': t('home.pillLabel', { code: workoutName(code), state: label }) },
           h('span', { class: 'pill__code', 'aria-hidden': 'true' }, code.replace('R', 'D')),
           mark ? h('span', { class: 'pill__mark', html: mark, 'aria-hidden': 'true' }) : null,
-          h('span', { class: 'pill__state', 'aria-hidden': 'true' }, label),
+          // An open workout is a link to start it: the small chevron says so.
+          h('span', { class: 'pill__state', 'aria-hidden': 'true' }, label,
+            state === 'open' || state === 'active' ? h('span', { class: 'pill__chev', html: iconSvg('chevronRight', 12) }) : null),
         ),
       );
     }),
@@ -133,7 +135,7 @@ function exerciseList(weekNo, code) {
           h(
             'span',
             { class: ['ex-list__kg', planned === null && !sl.bodyweight && 'is-missing'], 'data-planned': sl.code },
-            sl.bodyweight ? t('setup.bodyweight') : planned === null ? t('home.weightMissing') : fmtKg(planned),
+            sl.bodyweight ? bodyweightToken() : planned === null ? t('home.weightMissing') : fmtKg(planned),
           ),
         ),
       );
@@ -141,10 +143,15 @@ function exerciseList(weekNo, code) {
   );
 }
 
-function workoutCard(weekNo, code, { primary, ctx }) {
+/**
+ * The workout card. The start button comes right under the title (in thumb reach without scrolling), then the
+ * exercises. eyebrow: what the card is ("Sıradaki", or "Sonra" for the second rest-week card).
+ */
+function workoutCard(weekNo, code, { primary, ctx, eyebrow }) {
   const state = store.workoutState(weekNo, code);
   const active = state === 'active';
   const prog = store.workoutProgress(weekNo, code);
+  const startText = active ? t('home.continue') : t('home.start');
   return h(
     'article',
     { class: ['card', 'wcard', primary && 'wcard--primary'], dataset: { workout: code } },
@@ -152,29 +159,30 @@ function workoutCard(weekNo, code, { primary, ctx }) {
       'header',
       { class: 'wcard__head' },
       h('div', null,
-        h('p', { class: 'eyebrow' }, active ? t('home.inProgress') : t('home.suggested')),
+        h('p', { class: 'eyebrow' }, active ? t('home.inProgress') : eyebrow || t('home.suggested')),
         h('h2', { class: 'wcard__title' }, workoutName(code)),
       ),
       h('span', { class: 'wcard__count' }, active ? t('workout.done', { n: prog.loggedSets, total: prog.totalSets }) : t('home.exercises', { n: prog.totalSlots })),
     ),
-    exerciseList(weekNo, code),
     primary
       ? h(
           'div',
           { class: 'wcard__actions' },
           h('a', { class: 'btn btn--primary btn--lg btn--block', href: href(`/workout/${code}`), 'data-action': 'start' },
-            h('span', { class: 'btn__icon', html: iconSvg('play', 18) }), active ? t('home.continue') : t('home.start')),
+            h('span', { class: 'btn__icon', html: iconSvg('play', 18) }), startText),
+          // Two quiet, equal choices; neither competes with the start button.
           h('div', { class: 'wcard__secondary' },
-            h('button', { type: 'button', class: 'btn btn--secondary', 'data-action': 'pick', onclick: () => openPicker(ctx) }, t('home.pick')),
+            h('button', { type: 'button', class: 'btn btn--ghost', 'data-action': 'pick', onclick: () => openPicker(ctx) }, t('home.pick')),
             h('button', { type: 'button', class: 'btn btn--ghost', 'data-action': 'skip', onclick: () => askSkip(weekNo, code) }, t('home.skip')),
           ),
         )
       : h(
           'div',
           { class: 'wcard__actions' },
-          h('a', { class: 'btn btn--secondary btn--block', href: href(`/workout/${code}`), 'data-action': 'start' },
-            h('span', { class: 'btn__icon', html: iconSvg('play', 18) }), active ? t('home.continue') : t('home.start')),
+          h('a', { class: 'btn btn--secondary btn--lg btn--block', href: href(`/workout/${code}`), 'data-action': 'start' },
+            h('span', { class: 'btn__icon', html: iconSvg('play', 18) }), startText),
         ),
+    exerciseList(weekNo, code),
   );
 }
 
@@ -203,35 +211,25 @@ function openPicker(ctx) {
         pos.pending.map((code) => {
           const prog = store.workoutProgress(pos.weekNo, code);
           const names = store.slotsForWorkout(code).map((s) => s.exercise).join(' · ');
+          // The whole row starts the workout. Skipping stays on the card, away from "start" (one letter apart).
           return h(
             'li',
             { class: 'pick-list__item', dataset: { workout: code } },
-            h('div', { class: 'pick-list__text' },
+            h('button', {
+              type: 'button',
+              class: 'pick-list__row',
+              'aria-label': `${t('home.pickStartLabel', { code })}: ${names}`,
+              'data-action': 'pick-start',
+              onclick: () => {
+                sheet.close();
+                ctx.navigate(`/workout/${code}`);
+              },
+            },
+            h('span', { class: 'pick-list__text' },
               h('span', { class: 'pick-list__title' }, workoutName(code)),
               h('span', { class: 'pick-list__sub' }, names || t('home.exercises', { n: prog.totalSlots })),
             ),
-            h('div', { class: 'pick-list__actions' },
-              h('button', {
-                type: 'button',
-                class: 'btn btn--ghost btn--sm',
-                'aria-label': t('home.pickSkipLabel', { code }),
-                'data-action': 'pick-skip',
-                onclick: async () => {
-                  sheet.close();
-                  await askSkip(pos.weekNo, code);
-                },
-              }, t('home.pickSkip')),
-              h('button', {
-                type: 'button',
-                class: 'btn btn--primary btn--sm',
-                'aria-label': t('home.pickStartLabel', { code }),
-                'data-action': 'pick-start',
-                onclick: () => {
-                  sheet.close();
-                  ctx.navigate(`/workout/${code}`);
-                },
-              }, t('home.pickStart')),
-            ),
+            h('span', { class: 'pick-list__chev', html: iconSvg('chevronRight', 20), 'aria-hidden': 'true' })),
           );
         }),
       ),
@@ -253,20 +251,88 @@ function cycleDoneCard(ctx) {
         type: 'button',
         class: 'btn btn--primary btn--lg',
         'data-action': 'new-cycle',
-        onclick: async () => {
-          const ok = await confirmDialog({ title: t('home.newCycleTitle'), body: t('home.newCycleBody'), confirmText: t('home.newCycleConfirm') });
-          if (!ok) return;
-          const next = await actions.startNewCycle(actions.lastWeights()).catch(() => null);
-          if (next) {
-            toast(t('home.newCycleDone', { n: next.cycle_no }), { kind: 'success' });
-            ctx.navigate('/home');
-          }
-        },
+        onclick: () => openNewCycleSheet(ctx),
       },
       t('home.newCycle'),
     ),
     h('p', { class: 'muted' }, t('home.cycle', { n: program.cycle_no || 1 })),
   );
+}
+
+// How the next cycle's start weights are set: 'fresh' (recommended, the default) or 'week10'.
+function openNewCycleSheet(ctx) {
+  let mode = 'fresh';
+  const items = [];
+  // The selected option gets the highlighted row and an accent bar.
+  const mark = (it) => {
+    it.classList.toggle('is-current', it.dataset.mode === mode);
+  };
+  const option = (value, title, body, recommended) => {
+    const input = h('input', {
+      type: 'radio',
+      class: 'choice__radio',
+      name: 'vf-new-cycle-mode',
+      value,
+      checked: value === mode,
+      'data-option': value,
+      onchange: () => {
+        mode = value;
+        for (const it of items) mark(it);
+      },
+    });
+    const item = h(
+      'div',
+      { class: 'ov-list__item choice', dataset: { mode: value } },
+      h(
+        'label',
+        { class: 'ov-list__btn choice__btn' },
+        h('span', { class: 'ov-list__bar', 'aria-hidden': 'true' }),
+        h(
+          'span',
+          { class: 'ov-list__text' },
+          h('span', { class: 'ov-list__name' }, title, recommended ? [' ', h('span', { class: 'chip chip--up' }, t('home.newCycleRecommended'))] : null),
+          h('span', { class: 'ov-list__meta' }, body),
+        ),
+        input,
+      ),
+    );
+    items.push(item);
+    mark(item);
+    return item;
+  };
+  const confirmBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'btn btn--primary',
+      'data-action': 'new-cycle-confirm',
+      onclick: async () => {
+        confirmBtn.disabled = true;
+        sheet.close();
+        const next = await actions.startNewCycle(actions.newCycleSlotsFor(mode)).catch(() => null);
+        if (next) {
+          toast(t('home.newCycleDone', { n: next.cycle_no }), { kind: 'success' });
+          ctx.navigate('/home');
+        }
+      },
+    },
+    t('home.newCycleConfirm'),
+  );
+  const sheet = openSheet({
+    title: t('home.newCycleTitle'),
+    className: 'sheet--confirm',
+    body: [
+      h('p', { class: 'sheet__text' }, t('home.newCycleBody')),
+      h(
+        'div',
+        { class: 'ov-list', role: 'radiogroup', 'aria-label': t('home.newCycleOptions') },
+        option('fresh', t('home.newCycleFreshTitle'), t('home.newCycleFreshBody'), true),
+        option('week10', t('home.newCycleWeek10Title'), t('home.newCycleWeek10Body'), false),
+      ),
+    ],
+    actions: [h('button', { type: 'button', class: 'btn btn--secondary', onclick: () => sheet.close() }, t('app.cancel')), confirmBtn],
+    initialFocus: 'input[data-option]:checked',
+  });
 }
 
 export function render(ctx) {
@@ -288,26 +354,24 @@ export function render(ctx) {
   if (pos.cycleComplete) {
     main = cycleDoneCard(ctx);
   } else if (pos.isRestWeek) {
-    main = h('div', { class: 'home__cards' }, pos.pending.map((code, i) => workoutCard(pos.weekNo, code, { primary: i === 0, ctx })));
+    main = h('div', { class: 'home__cards' }, pos.pending.map((code, i) => workoutCard(pos.weekNo, code, { primary: i === 0, ctx, eyebrow: i === 0 ? t('home.suggested') : t('home.later') })));
   } else {
     const sug = store.suggestedWorkout();
     main = sug ? workoutCard(sug.weekNo, sug.code, { primary: true, ctx }) : null;
   }
 
+  // DOM order is the phone order (week, workout, then body weight and the week table); on a wide screen the grid
+  // puts the workout in its own column on the right.
   return h(
     'div',
     { class: 'home' },
-    h(
-      'div',
-      { class: 'home__side' },
-      hero,
-      bodyWeightRow(pos, ctx),
-      h('a', { class: 'card week-link', href: href(`/week/${pos.weekNo}`), 'data-action': 'week-table' },
-        h('span', { class: 'week-link__icon', html: iconSvg('calendar', 22), 'aria-hidden': 'true' }),
-        h('span', { class: 'week-link__text' }, pos.isRestWeek ? t('home.restWeekTable') : t('home.weekTable', { n: pos.weekNo })),
-        h('span', { class: 'week-link__chev', html: iconSvg('chevronRight', 20), 'aria-hidden': 'true' })),
-    ),
+    hero,
     h('div', { class: 'home__main' }, main),
+    h('div', { class: 'home__bw' }, bodyWeightRow(pos, ctx)),
+    h('a', { class: 'card week-link', href: href(`/week/${pos.weekNo}`), 'data-action': 'week-table' },
+      h('span', { class: 'week-link__icon', html: iconSvg('calendar', 22), 'aria-hidden': 'true' }),
+      h('span', { class: 'week-link__text' }, pos.isRestWeek ? t('home.restWeekTable') : t('home.weekTable', { n: pos.weekNo })),
+      h('span', { class: 'week-link__chev', html: iconSvg('chevronRight', 20), 'aria-hidden': 'true' })),
   );
 }
 

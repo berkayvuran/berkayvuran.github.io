@@ -888,25 +888,20 @@ export function createDataLayer(adapter, options = {}) {
       return enqueue('programs', 'upsert', row);
     },
     /**
-     * Complete `fromProgram` and insert the next cycle (cycle_no + 1) whose slots start at
-     * startWeights[slot.code] ?? slot.startWeightKg, startWeightManual true, test cleared.
+     * Complete `fromProgram` and insert the next cycle (cycle_no + 1). Its config is a copy of fromProgram.config
+     * with config.slots = a copy of `slots` when given (e.g. engine.newCycleSlots()), otherwise the slots exactly
+     * as they are (start weights, manual flags and tests kept).
      * Two statements in the safe order (old completed first: one active program per user).
      * @param {object} fromProgram
-     * @param {Record<string, number|null>} [startWeights]
+     * @param {object[]} [slots] the full slots array of the new cycle
      * @returns {Promise<object>} the new program
      */
-    async startNewCycle(fromProgram, startWeights = {}) {
+    async startNewCycle(fromProgram, slots) {
       if (!fromProgram?.id || !fromProgram.config) {
         throw new DataError('startNewCycle: kaynak program (id, config) gerekli', { table: 'programs', status: 400 });
       }
-      const weights = startWeights || {};
       const config = clone(fromProgram.config);
-      config.slots = (config.slots || []).map((slot) => ({
-        ...slot,
-        startWeightKg: weights[slot.code] ?? slot.startWeightKg ?? null,
-        startWeightManual: true,
-        test: { weightKg: null, reps: null },
-      }));
+      if (Array.isArray(slots)) config.slots = clone(slots);
       await programs.save({ ...fromProgram, status: 'completed' });
       return programs.save({
         id: uuid(),
@@ -1253,7 +1248,7 @@ const layer = createDataLayer(supabaseAdapter, { prefix: 'vf.' });
 
 /** Auth: signIn(email, password), signOut(), session(), onChange(cb). */
 export const auth = layer.auth;
-/** Programs: getActive(), save(program), startNewCycle(fromProgram, startWeights). */
+/** Programs: getActive(), save(program), startNewCycle(fromProgram, slots?). */
 export const programs = layer.programs;
 /** Workouts: listForProgram(programId), upsert(row). */
 export const workouts = layer.workouts;

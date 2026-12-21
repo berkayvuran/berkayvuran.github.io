@@ -42,6 +42,9 @@ export function rpeBadge(rpe, long = false) {
   );
 }
 
+// The picker that just switched to "Başka…": its (re-rendered) name field gets focus with the name selected.
+let selectNext = null;
+
 /** Exercise select: the slot's options + "Başka…" with a free-text input. */
 export function exercisePicker({ slot, value, custom, onChange, onCustom, fk, label }) {
   const options = Array.isArray(slot.options) ? slot.options : [];
@@ -54,8 +57,10 @@ export function exercisePicker({ slot, value, custom, onChange, onCustom, fk, la
       dataset: { fk: fk ? `${fk}:sel` : null },
       onchange: (e) => {
         const v = e.target.value;
-        if (v === '__other') onCustom(true);
-        else onChange(v);
+        if (v === '__other') {
+          selectNext = fk || '';
+          onCustom(true);
+        } else onChange(v);
       },
     },
     options.map((o) => h('option', { value: o, selected: !isCustom && o === value }, o)),
@@ -68,7 +73,8 @@ export function exercisePicker({ slot, value, custom, onChange, onCustom, fk, la
         autocomplete: 'off',
         'aria-label': t('setup.customName'),
         placeholder: t('setup.customName'),
-        value: value && !options.includes(value) ? value : '',
+        // Switching to "Başka…" keeps the current name in the field (selected), so it never goes blank.
+        value: value || '',
         dataset: { fk: fk ? `${fk}:txt` : null },
         onchange: (e) => {
           const v = e.target.value.trim();
@@ -82,7 +88,24 @@ export function exercisePicker({ slot, value, custom, onChange, onCustom, fk, la
         },
       })
     : null;
+  if (text && selectNext !== null && selectNext === (fk || '')) {
+    selectNext = null;
+    requestAnimationFrame(() => {
+      if (!text.isConnected) return;
+      text.focus();
+      text.select();
+    });
+  }
   return h('div', { class: 'picker' }, h('span', { class: 'select' }, select), text ? h('span', { class: 'input' }, text) : null);
+}
+
+/**
+ * Bodyweight in a kg column: a short muted "VA" (full words for hover and assistive tech) instead of a long phrase
+ * that widens the column.
+ */
+export function bodyweightToken() {
+  const full = t('setup.bodyweight');
+  return h('span', { class: 'bw-token', title: full }, h('span', { 'aria-hidden': 'true' }, t('setup.bodyweightShort')), h('span', { class: 'sr-only' }, full));
 }
 
 /** Empty state block. */

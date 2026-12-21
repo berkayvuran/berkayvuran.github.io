@@ -76,6 +76,10 @@ export const FIXTURE_PROGRAM_CONFIG = {
     { code: 'R2_3', workout: 'R2', fromSlot: 'C5', scheme: '3x5' },
   ],
   restSeconds: { G1: 150, G2: 100, G3: 75, G4: 45, warmup: 40 },
+  // Invented warm-up rep labels per warm-up count (the real table is private program content).
+  warmupReps: { 3: ['6', '4', '2'], 2: ['6', '2'] },
+  // Invented chart sheet: three 1RM lines and two working-weight lines, the shape the real workbook names.
+  chart: { oneRM: ['A1', 'B1', 'C1'], weight: ['A2', 'C5'] },
 };
 
 /** A program row as the data layer returns it. */

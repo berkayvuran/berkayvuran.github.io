@@ -226,6 +226,22 @@ export function unskipWorkout(weekNo, code) {
   return run(guard(data.workouts.upsert(row)));
 }
 
+/**
+ * Discard a workout: every logged set (and note) of (weekNo, code) is removed and the workout row is reopened
+ * (started_at, finished_at cleared, not skipped). Planned weights and overrides are untouched.
+ * @returns {number} sets removed
+ */
+export function discardWorkout(weekNo, code) {
+  const rows = store.get().sets.filter((x) => x.week_no === weekNo && x.workout_code === code);
+  for (const r of rows) removeSet({ week_no: r.week_no, workout_code: r.workout_code, slot_code: r.slot_code, set_no: r.set_no });
+  if (store.workout(weekNo, code)) {
+    const row = { program_id: pid(), week_no: weekNo, workout_code: code, started_at: null, finished_at: null, skipped: false };
+    patchLocal('workouts', row);
+    run(guard(data.workouts.upsert(row)));
+  }
+  return rows.length;
+}
+
 // ── sets ──
 
 /**
@@ -347,14 +363,15 @@ export function saveSettings(settings) {
 }
 
 /**
- * Archive the program and start the next cycle. startWeights maps slot codes to new start weights; slots
- * without an entry keep their start weight. The store is switched to the new, empty program.
+ * Archive the program and start the next cycle. `slots` is the full slots array of the new cycle (see
+ * newCycleSlotsFor); without it the slots are copied as they are. The store is switched to the new, empty program.
+ * @param {object[]} [slots]
  */
-export async function startNewCycle(startWeights = {}) {
+export async function startNewCycle(slots) {
   const program = store.get().program;
   let next;
   try {
-    next = await data.programs.startNewCycle(program, startWeights);
+    next = await data.programs.startNewCycle(program, slots);
   } catch (err) {
     toastError(err);
     throw err;
@@ -370,16 +387,12 @@ export async function startNewCycle(startWeights = {}) {
   return next;
 }
 
-/** Start weights for a new cycle: working weight of the last week, else its planned weight. */
-export function lastWeights() {
-  const s = store.get();
-  const program = s.program;
-  const weeks = program?.config?.weeks || 12;
-  const out = {};
-  for (const slot of program?.config?.slots || []) {
-    if (slot.bodyweight) continue;
-    const w = engine.workingWeight(store.history(), program.id, weeks, slot.code) ?? store.plannedWeight(slot.code, weeks);
-    if (w !== null && w !== undefined) out[slot.code] = w;
-  }
-  return out;
+/**
+ * Slots of the next cycle for a mode: 'fresh' (last week's sets become the new tests, start weights recomputed)
+ * or 'week10' (start at the week-10 working weights). See engine.newCycleSlots.
+ * @param {'fresh'|'week10'} mode
+ * @returns {object[]}
+ */
+export function newCycleSlotsFor(mode) {
+  return engine.newCycleSlots(store.get().program, store.history(), mode, (code, wk) => store.plannedWeight(code, wk));
 }

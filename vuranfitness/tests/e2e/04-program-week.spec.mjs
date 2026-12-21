@@ -15,6 +15,15 @@ export const tests = [
       let st = await mockState(page);
       expect(st.db.weight_overrides.some((o) => o.slot_code === 'A1' && o.week_no === 1 && Number(o.weight_kg) === 55), 'override row for week 1');
 
+      // "Başka…" keeps the current name in the text field, focused and selected (nothing is saved yet).
+      await page.locator('[data-fk="prog-A2:sel"]').selectOption('__other');
+      const txt = page.locator('[data-fk="prog-A2:txt"]');
+      await txt.waitFor();
+      expect((await txt.inputValue()) === 'Fixture Bravo', `custom field prefilled: ${await txt.inputValue()}`);
+      await page.waitForFunction(() => document.activeElement?.dataset?.fk === 'prog-A2:txt');
+      expect(await page.evaluate(() => document.activeElement.selectionEnd - document.activeElement.selectionStart === 'Fixture Bravo'.length), 'name selected');
+      await page.keyboard.press('Escape');
+
       // Exercise change from the select.
       await page.locator('[data-fk="prog-A1:sel"]').selectOption('Fixture Alpha 2');
       // Rest seconds.
@@ -59,6 +68,17 @@ export const tests = [
       await page.keyboard.press('Escape');
       const dbg = await page.evaluate(() => ({ v: document.querySelector('[data-fk="wk-1-A1-s3"]').value, s2: document.querySelector('[data-fk="wk-1-A1-s2"]').value, a: document.activeElement?.dataset?.fk }));
       expect(dbg.v === '', `Esc restored the empty cell ${JSON.stringify(dbg)}`);
+
+      // A non-number keeps the focus and says why; Esc puts the cell back.
+      const s4 = page.locator('[data-fk="wk-1-A1-s4"]');
+      await s4.click();
+      await s4.fill('x');
+      await s4.press('Enter');
+      expect((await page.evaluate(() => document.activeElement?.dataset?.fk)) === 'wk-1-A1-s4', 'focus stays on the invalid cell');
+      expect((await s4.getAttribute('aria-invalid')) === 'true', 'invalid cell marked');
+      await page.locator('.toast--error').waitFor();
+      await s4.press('Escape');
+      expect((await s4.inputValue()) === '', 'Esc cleared the invalid entry');
 
       const kg = page.locator('[data-fk="wk-1-A1-kg"]');
       await kg.fill('52,5');

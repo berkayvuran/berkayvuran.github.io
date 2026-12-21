@@ -8,14 +8,13 @@ import { iconSvg } from '../components/icons.js';
 import { numberField } from '../components/stepper.js';
 import { confirmDialog } from '../components/sheet.js';
 import { toast } from '../components/toast.js';
-import { table } from '../components/table.js';
-import { segmented } from '../components/segmented.js';
+import { table, watchOverflow } from '../components/table.js';
 import * as store from '../store.js';
 import * as engine from '../engine.js';
 import * as actions from '../actions.js';
 import { href } from '../router.js';
 import { t, fmtKg, fmtNum } from '../i18n.js';
-import { exercisePicker, groupBadge, schemeChip, rpeBadge, section } from './common.js';
+import { exercisePicker, groupBadge, schemeChip, rpeBadge, section, bodyweightToken } from './common.js';
 import { clearDraftWeight } from './workout.js';
 
 const ui = { custom: {} };
@@ -49,9 +48,15 @@ function editTest(slot, patch) {
   actions.updateSlot(slot.code, next);
 }
 
-function cells(slot, ctx) {
+/**
+ * Cells of one slot. In the table (inTable) the unit lives in the column header, so the inputs carry no "kg", and
+ * the badge sits in the exercise cell. sectionWeek: the week the section title already names; a row whose next
+ * week is the same shows no week of its own.
+ */
+function cells(slot, ctx, { inTable = false, sectionWeek = null } = {}) {
   const fk = `prog-${slot.code}`;
   const name = slot.exercise;
+  const kg = inTable ? null : 'kg';
   const picker = exercisePicker({
     slot,
     value: slot.exercise,
@@ -67,15 +72,15 @@ function cells(slot, ctx) {
       actions.updateSlot(slot.code, { exercise: v });
     },
   });
+  const exercise = inTable ? h('div', { class: 'prog-ex' }, groupBadge(slot.group), picker) : picker;
   if (slot.bodyweight) {
-    const bw = h('span', { class: 'muted' }, t('program.bodyweight'));
-    return { group: groupBadge(slot.group), exercise: picker, testW: bw, testR: '', oneRM: '', start: '', next: '', inc: '', scheme: schemeChip(slot.scheme), rpe: rpeBadge(slot.rpe) || '' };
+    return { group: groupBadge(slot.group), exercise, testW: bodyweightToken(), testR: '', oneRM: '', start: '', next: '', inc: '', scheme: schemeChip(slot.scheme), rpe: rpeBadge(slot.rpe) || '' };
   }
   const oneRM = engine.epley1RM(slot.test?.weightKg, slot.test?.reps);
   const testW = numberField({
     ariaLabel: t('program.testWeightLabel', { name }),
     value: slot.test?.weightKg ?? null,
-    suffix: 'kg',
+    suffix: kg,
     fk: `${fk}:tw`,
     className: 'input--cell',
     onCommit: (v) => editTest(slot, { weightKg: v }),
@@ -91,21 +96,23 @@ function cells(slot, ctx) {
   const start = numberField({
     ariaLabel: t('program.startLabel', { name }),
     value: slot.startWeightKg ?? null,
-    suffix: 'kg',
+    suffix: kg,
     fk: `${fk}:sw`,
     className: 'input--cell',
     onCommit: (v) => actions.updateSlot(slot.code, { startWeightKg: v, startWeightManual: v !== null }),
   });
 
   const wk = nextWeekFor(slot);
-  let next = h('span', { class: 'muted' }, '-');
+  let next = '';
   if (wk !== null) {
     const ov = overrideFor(wk, slot.code);
     const planned = store.plannedWeight(slot.code, wk);
+    // The week is said once in the section title; a row only repeats it when it differs (or to offer Geri al).
+    const ownWeek = !inTable || wk !== sectionWeek || !!ov;
     const input = numberField({
       ariaLabel: t('program.nextLabel', { name }),
       value: planned,
-      suffix: 'kg',
+      suffix: kg,
       fk: `${fk}:nx`,
       className: ['input--cell', ov && 'input--override'].filter(Boolean).join(' '),
       onCommit: (v) => {
@@ -126,7 +133,7 @@ function cells(slot, ctx) {
       'div',
       { class: 'next-cell', dataset: { next: slot.code } },
       input,
-      h('span', { class: 'next-cell__meta' },
+      ownWeek && h('span', { class: 'next-cell__meta' },
         h('span', null, t('program.nextWeek', { n: wk })),
         ov
           ? h('button', {
@@ -142,32 +149,47 @@ function cells(slot, ctx) {
           : null),
     );
   }
+  // Empty cells stay blank: a "-" in a table of numbers reads like a value.
   return {
     group: groupBadge(slot.group),
-    exercise: picker,
+    exercise,
     testW,
     testR,
-    oneRM: h('span', { class: 'num-text' }, oneRM === null ? '-' : fmtKg(engine.mround(oneRM, 0.5))),
-    start: h('div', { class: 'start-cell' }, start, slot.startWeightManual ? h('span', { class: 'chip chip--manual', title: t('setup.manual') }, t('setup.manual')) : null),
+    oneRM: oneRM === null ? '' : h('span', { class: 'num-text' }, inTable ? fmtNum(engine.mround(oneRM, 0.5)) : fmtKg(engine.mround(oneRM, 0.5))),
+    // A start weight typed by hand says so under the field, the way "Sonraki" names its week.
+    start: h('div', { class: 'start-cell' }, start, slot.startWeightManual ? h('span', { class: 'start-cell__meta', title: t('program.manualHint') }, t('setup.manual')) : null),
     next,
-    inc: h('span', { class: 'num-text' }, slot.incrementKg ? `+${fmtNum(slot.incrementKg)} kg` : '-'),
+    inc: slot.incrementKg ? h('span', { class: 'num-text' }, `+${fmtNum(slot.incrementKg)} kg`) : '',
     scheme: schemeChip(slot.scheme),
-    rpe: rpeBadge(slot.rpe) || h('span', { class: 'muted' }, '-'),
+    rpe: rpeBadge(slot.rpe) || '',
   };
 }
 
 const COLUMNS = () => [
-  { key: 'group', label: t('program.colGroup'), className: 'col-group' },
   { key: 'exercise', label: t('program.colExercise'), className: 'col-ex' },
-  { key: 'testW', label: t('program.colTestWeight'), className: 'col-in' },
+  { key: 'testW', label: t('program.withKg', { label: t('program.colTestWeight') }), className: 'col-in' },
   { key: 'testR', label: t('program.colTestReps'), className: 'col-in-s' },
-  { key: 'oneRM', label: t('program.col1RM'), num: true },
-  { key: 'start', label: t('program.colStart'), className: 'col-in' },
-  { key: 'next', label: t('program.colNext'), className: 'col-next' },
-  { key: 'inc', label: t('program.colInc'), num: true },
+  // Every column reads from the left, like the inputs: no ragged mix of left and right edges.
+  { key: 'oneRM', label: t('program.withKg', { label: t('program.col1RM') }) },
+  { key: 'start', label: t('program.withKg', { label: t('program.colStart') }), className: 'col-in' },
+  { key: 'next', label: t('program.withKg', { label: t('program.colNextShort') }), className: 'col-next' },
+  { key: 'inc', label: t('program.colInc') },
   { key: 'scheme', label: t('program.colScheme') },
   { key: 'rpe', label: t('program.colRpe') },
 ];
+
+/** The week most rows of a workout point "Sonraki" at: named once in the section title. */
+function sectionWeekFor(slots) {
+  const counts = new Map();
+  for (const sl of slots) {
+    if (sl.bodyweight) continue;
+    const wk = nextWeekFor(sl);
+    if (wk !== null) counts.set(wk, (counts.get(wk) || 0) + 1);
+  }
+  let best = null;
+  for (const [wk, n] of counts) if (best === null || n > counts.get(best)) best = wk;
+  return best;
+}
 
 function slotCardPhone(slot, ctx) {
   const c = cells(slot, ctx);
@@ -192,7 +214,7 @@ function slotCardPhone(slot, ctx) {
 
 function restEditor() {
   const program = store.get().program;
-  const rs = { G1: 120, G2: 90, G3: 60, G4: 60, warmup: 30, ...(program.config.restSeconds || {}) };
+  const rs = { ...store.DEFAULT_REST, ...(program.config.restSeconds || {}) };
   const keys = ['G1', 'G2', 'G3', 'G4', 'warmup'];
   return h(
     'div',
@@ -222,33 +244,30 @@ export function render(ctx) {
   const blocks = WORKOUTS.map((code) => {
     const slots = program.config.slots.filter((sl) => sl.workout === code);
     if (!slots.length) return null;
+    const sectionWeek = wide ? sectionWeekFor(slots) : null;
     const body = wide
       ? table({
           className: 'tbl--program',
           caption: t('home.workoutTitle', { code }),
           columns: COLUMNS(),
-          rows: slots.map((sl) => ({ cells: cells(sl, ctx), dataset: { slot: sl.code, group: sl.group } })),
+          rows: slots.map((sl) => ({ cells: cells(sl, ctx, { inTable: true, sectionWeek }), dataset: { slot: sl.code, group: sl.group } })),
         })
       : h('div', { class: 'pslots' }, slots.map((sl) => slotCardPhone(sl, ctx)));
-    return section({ title: t('home.workoutTitle', { code }), className: 'program__block', id: `prog-${code}` }, body);
+    const title = sectionWeek === null ? t('home.workoutTitle', { code }) : t('program.blockTitle', { code, n: sectionWeek });
+    return section({ title, className: 'program__block', id: `prog-${code}` }, body);
   });
 
-  const weeks = program.config.weeks || 12;
-  const weekLinks = segmented({
-    label: t('program.weeks'),
-    scroll: true,
-    value: String(pos?.weekNo ?? 1),
-    options: [
-      ...Array.from({ length: weeks }, (_, i) => ({ value: String(i + 1), label: String(i + 1), href: href(`/week/${i + 1}`), ariaLabel: t('week.weekChip', { n: i + 1 }) })),
-      { value: String(weeks + 1), label: t('week.restShort'), href: href(`/week/${weeks + 1}`), ariaLabel: t('week.restTitle') },
-    ],
-  });
+  // The week tables are one tap away from the lead line (a switcher here looked like a filter of this page).
+  const weekNo = pos?.weekNo ?? 1;
+  const weekLink = h('a', { class: 'link-btn program__week-link', href: href(`/week/${weekNo}`), 'data-action': 'week-table' },
+    pos?.isRestWeek ? t('program.openRestWeek') : t('program.openWeek', { n: weekNo }));
 
   return h(
     'div',
     { class: 'program' },
-    h('p', { class: 'lead' }, pos?.isRestWeek ? t('program.cycleRest', { n: program.cycle_no || 1 }) : t('program.cycle', { n: program.cycle_no || 1, w: pos?.weekNo ?? 1 }), ' · ', t('program.intro')),
-    section({ title: t('program.weeks'), className: 'program__weeks' }, weekLinks),
+    h('div', { class: 'program__lead' },
+      h('p', { class: 'lead' }, pos?.isRestWeek ? t('program.cycleRest', { n: program.cycle_no || 1 }) : t('program.cycle', { n: program.cycle_no || 1, w: weekNo }), ' · ', t('program.intro')),
+      weekLink),
     blocks,
     section({ title: t('program.restTitle'), sub: t('program.restIntro'), id: 'rest-seconds' }, restEditor()),
     section(
@@ -262,7 +281,7 @@ export function render(ctx) {
           onclick: async () => {
             const ok = await confirmDialog({ title: t('program.restartTitle'), body: t('program.restartBody'), confirmText: t('program.restartConfirm'), danger: true });
             if (!ok) return;
-            const next = await actions.startNewCycle({}).catch(() => null);
+            const next = await actions.startNewCycle().catch(() => null);
             if (next) {
               toast(t('home.newCycleDone', { n: next.cycle_no }), { kind: 'success' });
               ctx.navigate('/home');
@@ -274,6 +293,7 @@ export function render(ctx) {
 }
 
 export function mounted(el) {
+  watchOverflow();
   let target = null;
   try {
     target = sessionStorage.getItem('vf.program.scroll');

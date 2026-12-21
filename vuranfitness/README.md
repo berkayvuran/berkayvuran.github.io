@@ -45,6 +45,9 @@ node vuranfitness/tests/e2e/run.mjs      # Playwright end to end, mock adapter (
    Authentication, Sign In / Providers, Email: turn off "Allow new users to sign up".
 2. SQL Editor: run `supabase/schema.sql` from this repo, then your program seed (a private SQL file kept
    outside the repo). The seed looks up the single user in `auth.users` and aborts unless exactly one exists.
+   Besides `slots`, `rest` and `chart`, the program config may carry `restSeconds` (seconds per group and for
+   warm-ups) and `warmupReps` (rep labels per warm-up count, e.g. `{"3": ["a","b","c"], "2": ["a","b"]}`); the
+   app falls back to its own rest defaults and shows warm-up weights only when a key is missing.
 3. Optional: store the credentials in the macOS Keychain as `claude-vuranfitness` (account = e-mail,
    password) so the end to end suite can also run against the real backend.
 
@@ -59,6 +62,7 @@ Open https://berkayvuran.com/vuranfitness/ in Safari, Share, **Add to Home Scree
 - [ ] The screen stays on during a session (Screen Wake Lock, iOS 16.4 or later).
 - [ ] A set saved with Wi-Fi and mobile data off is kept, and syncs once the connection is back.
 - [ ] The rest beeps are audible (the ring/silent switch can mute web audio, so check with it on ring).
+- [ ] The status bar clock is readable on the light and the dark theme (status bar style "default").
 
 Known limitation: iOS does not play the end-of-rest beep while the screen is locked or the app is in the
 background. The wake lock is there so the screen does not lock during a session; the rest timer itself is

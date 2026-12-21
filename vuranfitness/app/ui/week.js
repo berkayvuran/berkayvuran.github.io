@@ -1,6 +1,7 @@
 // #/week/:n: the Hafta N sheet. Three blocks A/B/C (two rest blocks for the rest week), one row per exercise:
-// Kg, scheme, RPE, warm-ups, Set 1..4, note. Desktop: cells are editable in place (Enter → next cell, Esc →
-// cancel). Phone: read-only, same layout, horizontally scrollable.
+// Kg, scheme, RPE, warm-ups, Set 1..4, note. With a mouse or a wide screen the cells are editable in place
+// (Enter → next cell, Esc → cancel). A narrow touch screen (the phone): read-only, same layout, horizontally
+// scrollable.
 //
 // Saving a set cell changes only the reps of a logged set (its weight and logged_at stay); a new set takes the
 // row's Kg. Saving the Kg cell rewrites the weight of every logged set of that row, or, with nothing logged
@@ -9,6 +10,7 @@
 import { h, renderState } from '../components/dom.js';
 import { segmented } from '../components/segmented.js';
 import { toast } from '../components/toast.js';
+import { scrollBox, watchOverflow } from '../components/table.js';
 import * as store from '../store.js';
 import * as engine from '../engine.js';
 import * as actions from '../actions.js';
@@ -16,9 +18,11 @@ import { href } from '../router.js';
 import { t, fmtNum, fmtKg, fmtDate, fmtScheme, parseNum } from '../i18n.js';
 import { workoutName } from './shell.js';
 import { clearDraftWeight } from './workout.js';
-import { groupBadge } from './common.js';
+import { groupBadge, bodyweightToken } from './common.js';
 
 const isWide = () => window.matchMedia('(min-width: 900px)').matches;
+// Editing needs either room (a wide screen) or a precise pointer: a narrow desktop window still edits.
+const canEdit = () => isWide() || window.matchMedia('(pointer: fine)').matches;
 
 function weekNo(ctx) {
   const weeks = store.get().program?.config?.weeks || 12;
@@ -57,34 +61,46 @@ function cellInput({ value, label, fk, onCommit, decimal = true, text = false, c
     inputmode: text ? 'text' : decimal ? 'decimal' : 'numeric',
     autocomplete: 'off',
     'aria-label': label,
+    // An empty set cell shows a dash, so the open cells read as fields to fill.
+    placeholder: text ? t('week.notePlaceholder') : '–',
     value: shown,
     dataset: { fk, cell: '' },
   });
   let original = shown;
+  /** @returns {'invalid'|undefined} */
   const commit = () => {
     // A re-render replaces the input; a detached one must not save (its value lives on in the new input).
-    if (!input.isConnected || renderState.replacing) return;
+    if (!input.isConnected || renderState.replacing) return undefined;
     const raw = input.value.trim();
-    if (raw === original) return;
+    if (raw === original) {
+      input.removeAttribute('aria-invalid');
+      return undefined;
+    }
     if (text) {
       original = raw;
       onCommit(raw, input);
-      return;
+      return undefined;
     }
     const v = raw === '' ? null : parseNum(raw);
     if (raw !== '' && v === null) {
       input.setAttribute('aria-invalid', 'true');
-      return;
+      toast(t(decimal ? 'week.notNumber' : 'week.notWhole'), { kind: 'error', id: 'cell-invalid' });
+      return 'invalid';
     }
     input.removeAttribute('aria-invalid');
     const ok = onCommit(v, input);
     if (ok === false) input.value = original;
     else original = raw;
+    return undefined;
   };
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      commit();
+      // A value that is not a number stays in the cell with the reason in a toast: fix it or press Esc.
+      if (commit() === 'invalid') {
+        input.select();
+        return;
+      }
       const all = [...document.querySelectorAll('[data-cell]:not([disabled])')];
       const i = all.indexOf(input);
       const next = all[i + (e.shiftKey ? -1 : 1)];
@@ -99,7 +115,13 @@ function cellInput({ value, label, fk, onCommit, decimal = true, text = false, c
       input.blur();
     }
   });
-  input.addEventListener('change', commit);
+  input.addEventListener('change', () => {
+    // Leaving the cell with a non-number: the reason was shown; the cell goes back to its saved value.
+    if (commit() === 'invalid') {
+      input.value = original;
+      input.removeAttribute('aria-invalid');
+    }
+  });
   input.addEventListener('focus', () => input.select());
   return input;
 }
@@ -122,10 +144,11 @@ function block(n, code, maxSets, editable) {
     const count = store.setCount(sl);
     const { kg, logged } = rowWeight(n, code, sl);
     const warm = sl.bodyweight ? [] : engine.warmups(kg, sl.warmups);
+    const warmReps = sl.bodyweight ? [] : store.warmupRepsFor(sl);
     const note = actions.noteOf(n, code, sl.code);
     const fk = `wk-${n}-${sl.code}`;
     let kgCell;
-    if (sl.bodyweight) kgCell = h('span', { class: 'muted' }, t('setup.bodyweight'));
+    if (sl.bodyweight) kgCell = bodyweightToken();
     else if (editable) {
       kgCell = cellInput({
         value: kg,
@@ -146,7 +169,7 @@ function block(n, code, maxSets, editable) {
           return true;
         },
       });
-    } else kgCell = h('span', { class: ['num-text', !logged && 'is-planned'], title: logged ? null : t('week.plannedHint') }, kg === null ? '-' : fmtNum(kg));
+    } else kgCell = h('span', { class: ['num-text', !logged && 'is-planned'], title: logged ? null : t('week.plannedHint') }, kg === null ? '' : fmtNum(kg));
 
     const setCells = Array.from({ length: maxSets }, (_, i) => {
       const setNo = i + 1;
@@ -206,12 +229,19 @@ function block(n, code, maxSets, editable) {
       h('td', { class: 'num col-kg' }, kgCell),
       h('td', null, fmtScheme(sl.scheme)),
       h('td', null, sl.rpe ?? ''),
-      h('td', { class: 'col-warm' }, warm.length ? warm.map(fmtNum).join(' · ') : ''),
+      h('td', { class: 'col-warm' }, warm.length ? warm.map((v, i) => (warmReps[i] ? `${fmtNum(v)}×${warmReps[i]}` : fmtNum(v))).join(' · ') : ''),
       setCells,
       h('td', { class: 'col-note' }, noteCell),
     );
   });
   const state = store.workoutState(n, code);
+  // Same <col> classes in every block: with table-layout: fixed the A/B/C tables line up.
+  const cols = h('colgroup', null,
+    ['ex', 'kg', 'scheme', 'rpe', 'warm'].map((k) => h('col', { class: `tc-${k}` })),
+    Array.from({ length: maxSets }, () => h('col', { class: 'tc-set' })),
+    h('col', { class: 'tc-note' }));
+  // Same verb as on Bugün: an open workout is started, a started one continued.
+  const openLabel = state === 'open' ? t('week.startWorkout') : state === 'active' ? t('week.continueWorkout') : t('week.openWorkout');
   return h(
     'section',
     { class: 'wblock', dataset: { workout: code, state }, 'aria-labelledby': `wblock-${code}` },
@@ -220,10 +250,9 @@ function block(n, code, maxSets, editable) {
       h('span', { class: ['wblock__status', `is-${state}`] }, statusText(n, code)),
       // The workout route has no week: only the current week's blocks link to it.
       store.position()?.weekNo === n && !store.position()?.cycleComplete
-        ? h('a', { class: 'link-btn wblock__open', href: href(`/workout/${code}`), 'aria-label': `${workoutName(code)}: ${t('week.openWorkout')}` }, t('week.openWorkout'))
+        ? h('a', { class: 'link-btn wblock__open', href: href(`/workout/${code}`), 'aria-label': `${workoutName(code)}: ${openLabel}` }, openLabel)
         : null),
-    h('div', { class: 'tbl-wrap', tabindex: '0', role: 'region', 'aria-label': t('week.block', { code }) },
-      h('table', { class: ['tbl', 'tbl--week', editable && 'is-editable'] }, h('thead', null, head), h('tbody', null, rows))),
+    scrollBox(h('table', { class: ['tbl', 'tbl--week', editable && 'is-editable'] }, cols, h('thead', null, head), h('tbody', null, rows)), t('week.block', { code })),
   );
 }
 
@@ -231,7 +260,7 @@ export function render(ctx) {
   const program = store.get().program;
   const weeks = program.config.weeks || 12;
   const n = weekNo(ctx);
-  const editable = isWide();
+  const editable = canEdit();
   const codes = store.workoutCodes(n);
   const maxSets = Math.max(
     1,
@@ -258,7 +287,12 @@ export function render(ctx) {
     'div',
     { class: 'week', dataset: { week: n } },
     switcher,
-    h('p', { class: 'hint' }, editable ? t('week.editHint') : t('week.readOnly')),
+    // The hint also explains the one convention of the table: grey italic weights are planned, not logged.
+    h('p', { class: 'hint' }, editable ? t('week.editHint') : t('week.readOnly'), ' ', h('span', { class: 'hint__legend' }, t('week.plannedLegend'))),
     codes.map((c) => block(n, c, maxSets, editable)),
   );
+}
+
+export function mounted() {
+  watchOverflow();
 }

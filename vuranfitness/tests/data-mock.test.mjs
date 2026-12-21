@@ -219,31 +219,42 @@ test('remove() deletes by primary key on every repository', async () => {
   await assert.rejects(sets.remove({ ...W, slot_code: 'S1' }), /set_no/);
 });
 
-test('startNewCycle completes the old program and starts cycle_no + 1 with the given start weights', async () => {
+test('startNewCycle completes the old program and starts cycle_no + 1 with the given slots', async () => {
   await signedIn();
   const old = await programs.getActive();
-  const slots = old.config.slots;
-  const weighted = slots.find((s) => !s.bodyweight);
-  const other = slots.filter((s) => !s.bodyweight)[1];
-  const fresh = await programs.startNewCycle(old, { [weighted.code]: 47.5 });
+  const weighted = old.config.slots.find((s) => !s.bodyweight);
+  const slots = old.config.slots.map((s) =>
+    s.code === weighted.code ? { ...s, startWeightKg: 47.5, startWeightManual: false, test: { weightKg: 60, reps: 8 } } : s,
+  );
+  const fresh = await programs.startNewCycle(old, slots);
 
   assert.notEqual(fresh.id, old.id);
   assert.equal(fresh.cycle_no, old.cycle_no + 1);
   assert.equal(fresh.status, 'active');
+  assert.equal(fresh.config.slots.length, old.config.slots.length);
   const slot = fresh.config.slots.find((s) => s.code === weighted.code);
   assert.equal(slot.startWeightKg, 47.5);
-  assert.equal(slot.startWeightManual, true);
-  assert.deepEqual(slot.test, { weightKg: null, reps: null });
-  if (other) {
-    assert.equal(fresh.config.slots.find((s) => s.code === other.code).startWeightKg, other.startWeightKg ?? null);
-  }
+  assert.equal(slot.startWeightManual, false);
+  assert.deepEqual(slot.test, { weightKg: 60, reps: 8 });
+  // The slots are stored as a copy.
+  slots.find((s) => s.code === weighted.code).startWeightKg = 999;
+  assert.equal(fresh.config.slots.find((s) => s.code === weighted.code).startWeightKg, 47.5);
 
   const { db } = __mock.state();
   assert.equal(db.programs.length, 2);
   assert.equal(db.programs.find((p) => p.id === old.id).status, 'completed');
   assert.equal(db.programs.filter((p) => p.status === 'active').length, 1);
   assert.equal((await programs.getActive()).id, fresh.id);
-  assert.notEqual(old.config.slots.find((s) => s.code === weighted.code).startWeightManual, undefined);
+  // The completed cycle keeps its own slots.
+  assert.deepEqual(db.programs.find((p) => p.id === old.id).config.slots, old.config.slots);
+});
+
+test('startNewCycle without slots copies them verbatim (start weights, manual flags and tests kept)', async () => {
+  await signedIn();
+  const old = await programs.getActive();
+  const fresh = await programs.startNewCycle(old);
+  assert.equal(fresh.cycle_no, old.cycle_no + 1);
+  assert.deepEqual(fresh.config.slots, old.config.slots);
 });
 
 test('loadSnapshot shape, cache and settings round trip', async () => {
@@ -341,7 +352,7 @@ test('cache: startNewCycle online, offline relaunch returns the new cycle', asyn
   await signedIn();
   const old = await programs.getActive();
   await loadSnapshot(PID);
-  const fresh = await programs.startNewCycle(old, {});
+  const fresh = await programs.startNewCycle(old);
 
   const app = relaunchOffline();
   const cached = await app.programs.getActive();

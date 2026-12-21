@@ -13,7 +13,7 @@ export const tests = [
       expect((await page.locator('#chart-main svg path').count()) > 0, 'main chart has paths');
       expect((await page.locator('#chart-bw svg path').count()) > 0, 'body-weight chart has paths');
       const bwAxis = await page.locator('#chart-bw .vf-axis-x text').allTextContents();
-      expect(bwAxis[bwAxis.length - 1] === 'D', `rest week is the last body-weight tick: ${bwAxis.join(',')}`);
+      expect(bwAxis[bwAxis.length - 1] === 'Din.', `rest week is the last body-weight tick: ${bwAxis.join(',')}`);
       expect((await page.locator('#chart-bw svg').getAttribute('aria-label')).includes('Dinlenme haftası 79,5 kg'), 'rest-week weight charted');
       await page.locator('#chart-bw').scrollIntoViewIfNeeded();
       await shot('body-weight-chart');

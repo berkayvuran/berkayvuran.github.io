@@ -351,7 +351,7 @@ const layer = createDataLayer(adapter, { prefix: PREFIX });
 export { isNetworkError };
 /** Auth: signIn(email, password) (password "test"), signOut(), session(), onChange(cb). */
 export const auth = layer.auth;
-/** Programs: getActive(), save(program), startNewCycle(fromProgram, startWeights). */
+/** Programs: getActive(), save(program), startNewCycle(fromProgram, slots?). */
 export const programs = layer.programs;
 /** Workouts: listForProgram(programId), upsert(row). */
 export const workouts = layer.workouts;

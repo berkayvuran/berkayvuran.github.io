@@ -21,21 +21,21 @@ import { stepper } from '../components/stepper.js';
 import { openSheet, confirmDialog } from '../components/sheet.js';
 import { toast } from '../components/toast.js';
 import { gifThumb } from '../components/gif.js';
-import { restPanel, restChip, startRest, stopRest, restMeta, paint as paintRest } from '../components/rest-timer.js';
+import { restPanel, restChip, startRest, stopRest, restMeta, setRestNext, paint as paintRest } from '../components/rest-timer.js';
 import { renderState } from '../components/dom.js';
 import * as store from '../store.js';
 import * as engine from '../engine.js';
 import * as actions from '../actions.js';
 import * as wakelock from '../wakelock.js';
 import { href } from '../router.js';
-import { t, fmtKg, fmtNum, fmtReps, fmtDate, fmtScheme } from '../i18n.js';
+import { t, fmtKg, fmtNum, fmtReps, fmtDate, fmtScheme, fmtClock } from '../i18n.js';
 import { groupBadge, schemeChip, rpeBadge, empty } from './common.js';
 import { workoutName, syncChip } from './shell.js';
 
 const PIN_KEY = 'vf.workout.pin';
 const DRAFT_KEY = 'vf.workout.draft';
 
-let draft = readJSON(DRAFT_KEY) || null; // { key, index, weights, reps, notes, warm }
+let draft = readJSON(DRAFT_KEY) || null; // { key, index, weights, reps, notes, warm, notesOpen, edit }
 let mode = null; // 'session' | 'summary' | 'skipped' | 'closed'
 let focusNext = null;
 
@@ -70,8 +70,9 @@ function clearPin() {
 
 function draftFor(weekNo, code) {
   const key = `${store.get().program.id}:${weekNo}:${code}`;
-  if (!draft || draft.key !== key) draft = { key, index: 0, weights: {}, reps: {}, notes: {}, warm: {}, notesOpen: {} };
+  if (!draft || draft.key !== key) draft = { key, index: 0, weights: {}, reps: {}, notes: {}, warm: {}, notesOpen: {}, edit: {} };
   draft.notesOpen ||= {};
+  draft.edit ||= {}; // "slot:setNo" of logged sets opened again for a correction
   return draft;
 }
 
@@ -189,19 +190,20 @@ function renderSession(ctx, weekNo, code) {
     requestAnimationFrame(() => window.scrollTo(0, 0));
   };
 
-  const finishBtn = h(
-    'button',
-    {
-      type: 'button',
-      class: 'btn btn--primary btn--sm wo__finish',
-      'data-action': 'finish',
-      'aria-disabled': prog.loggedSets === 0 ? 'true' : null,
-      title: prog.loggedSets === 0 ? t('workout.finishDisabled') : null,
-      onclick: () => finish(ctx, weekNo, code, prog),
-    },
-    t('workout.finish'),
-  );
+  const isLast = d.index >= slots.length - 1;
+  const ownerOfRest = () => {
+    const m = restMeta();
+    const i = m ? slots.findIndex((s) => s.code === m.slot) : -1;
+    if (i >= 0) go(i);
+  };
 
+  // Finishing is rare: a quiet text button, shown once something is logged (the last exercise also offers it in
+  // the bottom bar, in thumb reach).
+  const finishBtn = prog.loggedSets
+    ? h('button', { type: 'button', class: 'link-btn wo__finish', 'data-action': 'finish', onclick: () => finish(ctx, weekNo, code, prog) }, t('workout.finish'))
+    : null;
+
+  const pct = prog.totalSets ? (prog.loggedSets / prog.totalSets) * 100 : 0;
   const bar = h(
     'header',
     { class: 'wo__bar' },
@@ -212,52 +214,68 @@ function renderSession(ctx, weekNo, code) {
       h('h1', { class: 'wo__title' }, workoutName(code)),
       h('span', { class: 'wo__sub' }, isRest ? t('workout.restWeekSub') : t('workout.weekSub', { n: weekNo })),
     ),
-    restChip(() => {
-      const m = restMeta();
-      const i = m ? slots.findIndex((s) => s.code === m.slot) : -1;
-      if (i >= 0) go(i);
-    }, sl?.code),
-    syncChip('workout'),
-    finishBtn,
-  );
-
-  const progress = h(
-    'div',
-    { class: 'wo__progress' },
-    h('div', { class: 'wo__track', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(prog.totalSets), 'aria-valuenow': String(prog.loggedSets), 'aria-label': t('workout.done', { n: prog.loggedSets, total: prog.totalSets }) },
-      h('span', { class: 'wo__fill', style: `width:${prog.totalSets ? (prog.loggedSets / prog.totalSets) * 100 : 0}%` })),
     h('button', { type: 'button', class: 'wo__pos', 'aria-label': t('workout.overviewLabel'), 'data-action': 'overview', onclick: () => openOverview(ctx, weekNo, code, slots, go) },
       h('span', { class: 'wo__pos-text' }, t('workout.position', { i: d.index + 1, n: slots.length })),
-      h('span', { html: iconSvg('list', 18), 'aria-hidden': 'true' })),
+      h('span', { class: 'wo__pos-icon', html: iconSvg('list', 18), 'aria-hidden': 'true' })),
+    syncChip('workout'),
+    finishBtn,
+    // Workout progress: a thin line on the bar's bottom edge.
+    h('div', { class: 'wo__track', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(prog.totalSets), 'aria-valuenow': String(prog.loggedSets), 'aria-label': t('workout.done', { n: prog.loggedSets, total: prog.totalSets }) },
+      h('span', { class: 'wo__fill', style: `width:${pct}%` })),
   );
 
+  // Wide screens show the exercise list beside the exercise (the phone opens it as a sheet); the discard
+  // action lives at the end of whichever list is shown, once something is logged.
   const overview = h(
     'nav',
     { class: 'wo__overview', 'aria-label': t('workout.overview') },
     h('ol', { class: 'ov-list' }, slots.map((s, i) => overviewItem(weekNo, code, s, i, i === d.index, () => go(i)))),
+    prog.loggedSets
+      ? h('button', { type: 'button', class: 'link-btn link-btn--danger wo__discard', 'data-action': 'discard', onclick: () => discard(ctx, weekNo, code) },
+          h('span', { html: iconSvg('undo', 16), 'aria-hidden': 'true' }), t('workout.discard'))
+      : null,
   );
+
+  // The rest dock: the strip on the exercise that started the rest, a chip back to it on every other exercise.
+  // Phone: fixed right above the bottom bar. Desktop: under the exercise list, never over the sets.
+  const chip = restChip(ownerOfRest, sl?.code);
+  chip.classList.add('rest-chip--dock');
+  chip.append(
+    h('span', { class: 'rest-chip__text' },
+      h('span', { class: 'rest-chip__label' }, t('timer.label')),
+      h('span', { class: 'rest-chip__name', 'data-rest-name': '' })),
+    h('span', { class: 'rest-chip__chev', html: iconSvg('chevronRight', 18), 'aria-hidden': 'true' }),
+  );
+  const dock = h('div', { class: 'wo__dock', 'data-rest-dock': '' }, restPanel(sl?.code), chip);
 
   const nav = h(
     'nav',
     { class: 'wo__nav', 'aria-label': t('workout.overview') },
     h('button', { type: 'button', class: 'btn btn--secondary', 'data-action': 'prev', disabled: d.index === 0, 'aria-label': t('workout.prevLabel'), onclick: () => go(d.index - 1) },
       h('span', { class: 'btn__icon', html: iconSvg('chevronLeft', 20) }), t('workout.prev')),
-    h('button', {
-      type: 'button',
-      class: ['btn', exerciseComplete(weekNo, code, sl) && d.index < slots.length - 1 ? 'btn--primary' : 'btn--secondary'],
-      'data-action': 'next',
-      disabled: d.index >= slots.length - 1,
-      'aria-label': t('workout.nextLabel'),
-      onclick: () => go(d.index + 1),
-    }, t('workout.next'), h('span', { class: 'btn__icon', html: iconSvg('chevronRight', 20) })),
+    isLast
+      ? h('button', {
+          type: 'button',
+          class: ['btn', prog.loggedSets ? 'btn--primary' : 'btn--secondary', 'wo__finish-nav'],
+          'data-action': 'finish-nav',
+          onclick: () => finish(ctx, weekNo, code, prog),
+        }, t('workout.finishAction'))
+      : h('button', {
+          type: 'button',
+          class: ['btn', exerciseComplete(weekNo, code, sl) ? 'btn--primary' : 'btn--secondary'],
+          'data-action': 'next',
+          'aria-label': t('workout.nextLabel'),
+          onclick: () => go(d.index + 1),
+        }, t('workout.next'), h('span', { class: 'btn__icon', html: iconSvg('chevronRight', 20) })),
   );
 
   return h(
     'div',
     { class: 'wo', dataset: { group: groupOf(sl), code, week: weekNo } },
     bar,
-    progress,
-    h('div', { class: 'wo__body' }, overview, sl ? exerciseView(ctx, weekNo, code, sl, d, isRest) : empty(t('progress.noData'))),
+    h('div', { class: 'wo__body' },
+      h('div', { class: 'wo__side' }, overview, dock),
+      sl ? exerciseView(ctx, weekNo, code, sl, d, isRest) : empty(t('progress.noData'))),
     nav,
   );
 }
@@ -287,13 +305,40 @@ function overviewItem(weekNo, code, s, i, current, onClick) {
 }
 
 function openOverview(ctx, weekNo, code, slots, go) {
+  const logged = store.workoutProgress(weekNo, code).loggedSets;
   const sheet = openSheet({
     title: t('workout.overview'),
     body: h('ol', { class: 'ov-list ov-list--sheet' }, slots.map((s, i) => overviewItem(weekNo, code, s, i, i === draft.index, () => {
       sheet.close();
       go(i);
     }))),
+    actions: logged
+      ? [h('button', { type: 'button', class: 'btn btn--danger btn--block', 'data-action': 'discard', onclick: () => { sheet.close(); discard(ctx, weekNo, code); } },
+          h('span', { class: 'btn__icon', html: iconSvg('undo', 18) }), t('workout.discard'))]
+      : null,
   });
+}
+
+/** Remove every logged set of the workout and reopen it (after a confirmation). */
+async function discard(ctx, weekNo, code) {
+  const n = store.workoutProgress(weekNo, code).loggedSets;
+  const ok = await confirmDialog({
+    title: t('workout.discardTitle'),
+    body: t('workout.discardBody', { n }),
+    confirmText: t('workout.discardConfirm'),
+    danger: true,
+  });
+  if (!ok) return;
+  stopRest();
+  wakelock.release();
+  actions.discardWorkout(weekNo, code);
+  if (draft && draft.key === `${store.get().program.id}:${weekNo}:${code}`) {
+    draft = null;
+    saveDraft();
+  }
+  clearPin();
+  toast(t('workout.discarded', { name: workoutName(code) }), { kind: 'success' });
+  ctx.navigate('/home');
 }
 
 function exerciseView(ctx, weekNo, code, sl, d, isRest) {
@@ -304,32 +349,36 @@ function exerciseView(ctx, weekNo, code, sl, d, isRest) {
   const reps = (d.reps[sl.code] ||= {});
   const fkBase = `wo-${sl.code}`;
 
-  // Header
-  const head = h(
-    'div',
-    { class: 'ex__head' },
-    h(
-      'div',
-      { class: 'ex__titles' },
-      h('p', { class: 'eyebrow ex__eyebrow' }, groupBadge(sl.group), ` ${t(`group.${sl.group}`)}`),
-      h('h2', { class: 'ex__name', id: `${fkBase}-name` }, sl.exercise),
-      h('div', { class: 'ex__chips' }, schemeChip(sl.scheme), rpeBadge(sl.rpe, true)),
-    ),
-    gifThumb(sl.exercise, 'ex__gif'),
-  );
-
-  const lastLine = isRest
+  // Header: the scheme rides on the eyebrow; the chip row stays only for an RPE; last week is plain muted text,
+  // omitted when there is no earlier record.
+  const rpe = rpeBadge(sl.rpe, true);
+  const lastLine = isRest || !last
     ? null
     : h(
         'p',
         { class: 'ex__last' },
         h('span', { class: 'ex__last-label' }, t('workout.lastWeek')),
         h('span', { class: 'ex__last-value' },
-          last ? `${sl.bodyweight || last.weightKg === null ? '' : `${fmtKg(last.weightKg)} · `}${fmtReps(last.reps)}` : t('workout.firstWeek')),
+          `${sl.bodyweight || last.weightKg === null ? '' : `${fmtKg(last.weightKg)} · `}${fmtReps(last.reps)}`),
       );
+  const head = h(
+    'div',
+    { class: 'ex__head' },
+    h(
+      'div',
+      { class: 'ex__titles' },
+      h('p', { class: 'eyebrow ex__eyebrow' }, groupBadge(sl.group), h('span', { class: 'ex__eyebrow-text' }, `${t(`group.${sl.group}`)} · ${fmtScheme(sl.scheme)}`)),
+      h('h2', { class: 'ex__name', id: `${fkBase}-name` }, sl.exercise),
+      rpe ? h('div', { class: 'ex__chips' }, rpe) : null,
+      lastLine,
+    ),
+    gifThumb(sl.exercise, 'ex__gif'),
+  );
 
-  // Warm-ups
+  // Warm-ups: weight chips, each with its rep label when the program config has one ("32,5 × 5").
   const wu = sl.bodyweight ? [] : engine.warmups(weight, sl.warmups);
+  const wuReps = sl.bodyweight ? [] : store.warmupRepsFor(sl);
+  const warmLabel = (v, i) => (wuReps[i] ? t('workout.warmupLabelReps', { v: fmtKg(v), r: wuReps[i] }) : t('workout.warmupLabel', { v: fmtKg(v) }));
   const warmDone = (d.warm[sl.code] ||= []);
   const warm = wu.length
     ? h(
@@ -341,15 +390,23 @@ function exerciseView(ctx, weekNo, code, sl, d, isRest) {
             type: 'button',
             class: ['chip', 'chip--warm', warmDone[i] && 'is-done'],
             'aria-pressed': warmDone[i] ? 'true' : 'false',
-            'aria-label': t('workout.warmupLabel', { v: fmtKg(v) }),
+            'aria-label': warmLabel(v, i),
             onclick: (e) => {
               warmDone[i] = !warmDone[i];
               saveDraft();
               e.currentTarget.classList.toggle('is-done', warmDone[i]);
               e.currentTarget.setAttribute('aria-pressed', warmDone[i] ? 'true' : 'false');
-              if (warmDone[i]) startRest(store.warmupRestSeconds(), { group: sl.group, slot: sl.code, warmup: true });
+              if (warmDone[i]) {
+                startRest(store.warmupRestSeconds(), {
+                  group: sl.group, slot: sl.code, name: sl.exercise, warmup: true, warmIndex: i,
+                  next: nextUp(weekNo, code, sl, d, { warmIndex: i }),
+                });
+              }
             },
-          }, fmtNum(v)))),
+          },
+          h('span', { class: 'chip--warm__check', html: iconSvg('check', 14), 'aria-hidden': 'true' }),
+          h('span', { class: 'chip--warm__kg', 'data-warm-kg': '' }, fmtNum(v)),
+          wuReps[i] ? h('span', { class: 'chip--warm__reps' }, `× ${wuReps[i]}`) : null))),
       )
     : null;
   // The workbook derives the warm-up weights from the week's Kg cell: when the working weight changes mid-session
@@ -359,15 +416,23 @@ function exerciseView(ctx, weekNo, code, sl, d, isRest) {
     const vals = engine.warmups(v, sl.warmups);
     warm.querySelectorAll('.chip--warm').forEach((btn, i) => {
       const val = vals[i];
-      btn.textContent = val === null || val === undefined ? '' : fmtNum(val);
-      btn.setAttribute('aria-label', t('workout.warmupLabel', { v: fmtKg(val) }));
+      const kg = btn.querySelector('[data-warm-kg]');
+      if (kg) kg.textContent = val === null || val === undefined ? '' : fmtNum(val);
+      btn.setAttribute('aria-label', warmLabel(val, i));
     });
+  };
+
+  // While this exercise's rest runs, the strip's "Sıradaki" line follows the steppers.
+  const refreshNext = () => {
+    const m = restMeta();
+    if (!m || m.slot !== sl.code) return;
+    setRestNext(sl.code, nextUp(weekNo, code, sl, d, { warmIndex: m.warmup ? m.warmIndex : null }));
   };
 
   // Working weight
   let weightBlock;
   if (sl.bodyweight) {
-    weightBlock = h('div', { class: 'ex__weight ex__weight--bw' }, h('span', { class: 'ex__weight-label' }, t('workout.bodyweight')));
+    weightBlock = h('p', { class: 'ex__weight ex__weight--bw' }, h('span', { class: 'ex__weight-label' }, t('workout.bodyweight')));
   } else {
     const st = stepper({
       value: weight,
@@ -384,6 +449,7 @@ function exerciseView(ctx, weekNo, code, sl, d, isRest) {
         d.weights[sl.code] = v;
         saveDraft();
         paintWarmups(v);
+        refreshNext();
       },
       onCommit: (v) => {
         d.weights[sl.code] = v;
@@ -391,14 +457,28 @@ function exerciseView(ctx, weekNo, code, sl, d, isRest) {
         ctx.rerender();
       },
     });
+    // Dumbbell exercises log the total of both dumbbells (the workbook's convention): say so under the stepper.
+    const isDumbbell = /dumbbell|\bdb\b/i.test(sl.exercise || '');
     weightBlock = h(
       'div',
       { class: ['ex__weight', weight === null && 'is-missing'] },
-      h('span', { class: 'ex__weight-label', id: `${fkBase}-wl` }, t('workout.weight')),
+      // The "kg" suffix says what the number is: the label stays for screen readers only.
+      h('span', { class: 'ex__weight-label sr-only', id: `${fkBase}-wl` }, t('workout.weight')),
       st,
       weight === null ? h('p', { class: 'ex__hint', role: 'note' }, t('workout.weightHint')) : null,
+      isDumbbell ? h('p', { class: 'ex__note', role: 'note' }, t('workout.dumbbellHint')) : null,
     );
   }
+
+  // Before the first ✓ there is no timer on screen: say what will happen (hidden while a rest runs).
+  const restSec = store.restSeconds(sl.group);
+  const restHint = h(
+    'p',
+    { class: 'ex__rest-hint', 'data-rest-hint': '' },
+    wu.length
+      ? t('workout.restHintWarm', { t: fmtClock(restSec), w: fmtClock(store.warmupRestSeconds()) })
+      : t('workout.restHint', { t: fmtClock(restSec) }),
+  );
 
   // Set rows
   const firstOpen = (() => {
@@ -408,7 +488,7 @@ function exerciseView(ctx, weekNo, code, sl, d, isRest) {
   const rows = [];
   for (let n = 1; n <= sc.sets; n++) {
     const row = logged.find((x) => x.set_no === n);
-    rows.push(setRow({ ctx, weekNo, code, sl, sc, n, row, reps, last, isNext: n === firstOpen, fkBase, d }));
+    rows.push(setRow({ ctx, weekNo, code, sl, sc, n, row, reps, last, isNext: n === firstOpen, fkBase, d, refreshNext }));
   }
 
   // Notes
@@ -441,11 +521,10 @@ function exerciseView(ctx, weekNo, code, sl, d, isRest) {
     'section',
     { class: 'ex', dataset: { group: sl.group, slot: sl.code }, 'aria-labelledby': `${fkBase}-name` },
     head,
-    lastLine,
     warm,
     weightBlock,
     h('ol', { class: 'sets', 'aria-label': fmtScheme(sl.scheme) }, rows),
-    restPanel(sl.code),
+    restHint,
     h('details', {
       class: 'ex__notes',
       open: noteValue || d.notesOpen[sl.code] ? true : null,
@@ -461,12 +540,41 @@ function exerciseView(ctx, weekNo, code, sl, d, isRest) {
   );
 }
 
-function setRow({ ctx, weekNo, code, sl, sc, n, row, reps, last, isNext, fkBase, d }) {
+function setRow({ ctx, weekNo, code, sl, sc, n, row, reps, last, isNext, fkBase, d, refreshNext }) {
   const fallback = row ? row.reps : defaultReps(sl, sc, n, last);
   if (reps[n] === undefined || reps[n] === null) reps[n] = fallback;
   const value = reps[n];
   const done = !!row;
   const dirty = () => done && reps[n] !== row.reps;
+  const editKey = `${sl.code}:${n}`;
+  const rowKg = done && row.weight_kg !== null && row.weight_kg !== undefined ? Number(row.weight_kg) : null;
+
+  // A logged, unchanged set folds to one quiet line; a tap opens it again for a correction.
+  if (done && !d.edit[editKey] && !dirty()) {
+    const result = [t('workout.repsShort', { r: row.reps }), rowKg === null ? null : fmtKg(rowKg)].filter(Boolean).join(' · ');
+    const expand = () => {
+      d.edit[editKey] = true;
+      saveDraft();
+      focusNext = `${fkBase}-ok-${n}`;
+      ctx.rerender();
+    };
+    return h(
+      'li',
+      { class: ['set', 'set--compact', 'is-done'], dataset: { set: n } },
+      h('button', { type: 'button', class: 'set__summary', 'aria-expanded': 'false', 'aria-label': t('workout.edit', { n, v: result }), dataset: { fk: `${fkBase}-sum-${n}` }, onclick: expand },
+        h('span', { class: 'set__no' }, t('workout.set', { n })),
+        h('span', { class: 'set__result' }, result)),
+      h('button', {
+        type: 'button',
+        class: 'set__check is-done',
+        'aria-pressed': 'true',
+        'aria-label': t('workout.loggedLabel', { n }),
+        dataset: { fk: `${fkBase}-ok-${n}`, set: n },
+        html: iconSvg('check', 22),
+        onclick: expand,
+      }),
+    );
+  }
 
   const check = h('button', {
     type: 'button',
@@ -494,23 +602,39 @@ function setRow({ ctx, weekNo, code, sl, sc, n, row, reps, last, isNext, fkBase,
       reps[n] = v ?? 0;
       saveDraft();
       paintCheck();
+      refreshNext?.();
     },
   });
   paintCheck();
   const target = targetText(sc, n);
+  // The target sits muted under "Set n" ("5+", "8-12", "max"); screen readers hear "Hedef 5+".
+  const sub = rowKg !== null
+    ? h('span', { class: 'set__target' }, `@ ${fmtKg(rowKg)}`)
+    : target
+      ? h('span', { class: 'set__target' },
+          h('span', { class: 'sr-only' }, t('workout.targetLabel', { v: target })),
+          h('span', { 'aria-hidden': 'true' }, t('workout.target', { v: target })))
+      : null;
   return h(
     'li',
     { class: ['set', done && 'is-done', isNext && 'is-next'], dataset: { set: n } },
-    h('div', { class: 'set__label' },
-      h('span', { class: 'set__no' }, t('workout.set', { n })),
-      h('span', { class: 'set__target' }, done && row.weight_kg !== null && row.weight_kg !== undefined ? `@ ${fmtKg(Number(row.weight_kg))}` : target ? t('workout.target', { v: target }) : '')),
+    h('div', { class: 'set__label' }, h('span', { class: 'set__no' }, t('workout.set', { n })), sub),
     st,
     check,
   );
 }
 
 function logSet(ctx, weekNo, code, sl, n, reps, row, d) {
-  if (row && reps[n] === row.reps) return; // already saved, unchanged
+  const editKey = `${sl.code}:${n}`;
+  if (row && reps[n] === row.reps) {
+    // Already saved, unchanged: a row opened for a correction folds back.
+    if (d.edit[editKey]) {
+      delete d.edit[editKey];
+      saveDraft();
+      ctx.rerender();
+    }
+    return;
+  }
   const weight = row ? (row.weight_kg === null || row.weight_kg === undefined ? null : Number(row.weight_kg)) : currentWeight(weekNo, code, sl, d);
   if (!sl.bodyweight && (weight === null || weight === undefined)) {
     toast(t('workout.needWeight'), { kind: 'error' });
@@ -527,12 +651,56 @@ function logSet(ctx, weekNo, code, sl, n, reps, row, d) {
     out.note = pendingNote.trim();
     delete d.notes[sl.code];
   }
+  delete d.edit[editKey];
   saveDraft();
   actions.saveSets([out]);
   if (!row) {
-    startRest(store.restSeconds(sl.group), { group: sl.group, slot: sl.code });
-    focusNext = `wo-${sl.code}-ok-${n + 1}`;
+    startRest(store.restSeconds(sl.group), { group: sl.group, slot: sl.code, name: sl.exercise, next: nextUp(weekNo, code, sl, d, { justLogged: n }) });
+    const open = firstOpenSet(weekNo, code, sl, n);
+    focusNext = open ? `wo-${sl.code}-ok-${open}` : null;
   }
+}
+
+/** The first set of the exercise without a log (`justLogged` counts as logged: the store may not show it yet). */
+function firstOpenSet(weekNo, code, sl, justLogged = null) {
+  const sc = engine.parseScheme(sl.scheme);
+  const logged = new Set(store.setsFor(weekNo, code, sl.code).map((x) => x.set_no));
+  if (justLogged) logged.add(justLogged);
+  for (let k = 1; k <= sc.sets; k++) if (!logged.has(k)) return k;
+  return null;
+}
+
+/**
+ * What comes after a rest, for the strip's "Sıradaki" line: the next warm-up (after a warm-up chip), else the
+ * next open set of this exercise ("Set 2 · 55 kg × 5"), else the name of the next exercise with an open set, else nothing.
+ */
+function nextUp(weekNo, code, sl, d, { justLogged = null, warmIndex = null } = {}) {
+  const weight = currentWeight(weekNo, code, sl, d);
+  if (warmIndex !== null && warmIndex !== undefined && !sl.bodyweight) {
+    const vals = engine.warmups(weight, sl.warmups);
+    const wr = store.warmupRepsFor(sl);
+    const doneWarm = d.warm[sl.code] || [];
+    for (let j = warmIndex + 1; j < vals.length; j++) {
+      if (doneWarm[j] || vals[j] === null || vals[j] === undefined) continue;
+      return wr[j] ? t('workout.nextWarm', { kg: fmtKg(vals[j]), r: wr[j] }) : t('workout.nextWarmNoReps', { kg: fmtKg(vals[j]) });
+    }
+  }
+  const open = firstOpenSet(weekNo, code, sl, justLogged);
+  if (open) {
+    const sc = engine.parseScheme(sl.scheme);
+    const isRest = code === 'R1' || code === 'R2';
+    const r = d.reps[sl.code]?.[open] ?? defaultReps(sl, sc, open, isRest ? null : store.lastLog(sl.code, weekNo));
+    if (sl.bodyweight) return t('workout.nextSetBw', { n: open, r });
+    if (weight === null || weight === undefined) return t('workout.set', { n: open });
+    return t('workout.nextSet', { n: open, kg: fmtKg(weight), r });
+  }
+  const slots = store.slotsForWorkout(code);
+  const at = slots.findIndex((s) => s.code === sl.code);
+  for (const s of slots.slice(at + 1)) {
+    if (store.setsFor(weekNo, code, s.code).length >= store.setCount(s)) continue;
+    return s.exercise; // just the name: the strip is narrow and the weight shows once there
+  }
+  return null;
 }
 
 async function finish(ctx, weekNo, code, prog) {
@@ -542,9 +710,27 @@ async function finish(ctx, weekNo, code, prog) {
   }
   const missing = prog.totalSets - prog.loggedSets;
   if (missing > 0) {
+    // Say what the missing sets do to next week: a last-set lift whose final set was never logged drops 10 %,
+    // an exercise with no set at all keeps its weight (the same rule as skipping a started workout).
+    const slots = store.slotsForWorkout(code);
+    const dropping = [];
+    let untouched = 0;
+    for (const sl of slots) {
+      if (sl.bodyweight) continue;
+      const rows = store.setsFor(weekNo, code, sl.code);
+      if (!rows.length) {
+        untouched += 1;
+        continue;
+      }
+      const sc = engine.parseScheme(sl.scheme);
+      if (sc.kind === 'last_set' && !rows.some((r) => r.set_no === sc.sets)) dropping.push(sl.exercise);
+    }
+    const parts = [t('workout.finishMissing', { n: missing })];
+    if (dropping.length) parts.push(t('workout.finishDrop', { names: dropping.join(', ') }));
+    if (untouched) parts.push(t('workout.finishCarry'));
     const ok = await confirmDialog({
       title: t('workout.finishTitle'),
-      body: t('workout.finishMissing', { n: missing }),
+      body: parts.join(' '),
       confirmText: t('workout.finishConfirm'),
     });
     if (!ok) return;
@@ -565,6 +751,9 @@ function renderSummary(ctx, weekNo, code) {
   const w = store.workout(weekNo, code);
   const isRest = code === 'R1' || code === 'R2';
   const slots = store.slotsForWorkout(code);
+  const progNow = store.workoutProgress(weekNo, code);
+  const missingSets = progNow.totalSets - progNow.loggedSets;
+  const savedLine = isRest ? t('summary.savedRest') : missingSets > 0 ? t('summary.savedMissing', { n: missingSets }) : t('summary.saved');
   const cards = slots.map((sl) => {
     const rows = store.setsFor(weekNo, code, sl.code);
     const repsArr = engine.repsBySetNo(rows);
@@ -607,7 +796,7 @@ function renderSummary(ctx, weekNo, code) {
       h('div', null,
         h('h2', { class: 'summary__title' }, t('summary.title', { name: workoutName(code) })),
         h('p', { class: 'muted' }, isRest ? `${t('workout.restWeekSub')} · ${fmtDate(w?.finished_at)}` : t('summary.sub', { n: weekNo, date: fmtDate(w?.finished_at) })),
-        h('p', { class: 'summary__saved' }, isRest ? t('summary.savedRest') : t('summary.saved'))),
+        h('p', { class: ['summary__saved', missingSets > 0 && !isRest && 'is-partial'] }, savedLine)),
     ),
     h('div', { class: 'summary__grid' }, cards),
     h(
@@ -616,6 +805,8 @@ function renderSummary(ctx, weekNo, code) {
       h('a', { class: 'btn btn--primary btn--lg', href: href('/home'), 'data-action': 'summary-home', onclick: () => clearPin() }, t('summary.home')),
       h('a', { class: 'btn btn--secondary btn--lg', href: href(`/week/${weekNo}`) }, t('summary.week')),
     ),
+    h('p', { class: 'summary__discard' },
+      h('button', { type: 'button', class: 'link-btn link-btn--danger', 'data-action': 'discard', onclick: () => discard(ctx, weekNo, code) }, t('workout.discard'))),
   );
 }
 
@@ -670,7 +861,12 @@ export function mounted(el) {
   if (focusNext) {
     const target = el.querySelector(`[data-fk="${CSS.escape(focusNext)}"]`);
     focusNext = null;
-    if (target && document.activeElement && el.contains(document.activeElement)) target.focus({ preventScroll: true });
+    if (target) {
+      // Keyboard users keep their place; a tap (no focus on iOS) still gets the next set brought into view.
+      if (document.activeElement && el.contains(document.activeElement)) target.focus({ preventScroll: true });
+      // Instant: a re-render during a smooth scroll (a weight tap right after ✓) restores the old position.
+      target.closest('.set')?.scrollIntoView({ block: 'nearest' });
+    }
   }
 }
 

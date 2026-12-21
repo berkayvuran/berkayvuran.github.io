@@ -67,18 +67,18 @@
   .layout[data-chrome="bare"] .view { padding-top: calc(var(--vf-safe-top) + var(--vf-s5)); }
   .layout[data-chrome="focus"] .main { padding-bottom: 0; }
   .layout[data-chrome="workout"] .main { padding-bottom: calc(76px + var(--vf-safe-bottom) + var(--vf-s4)); }
-  html.rest-running .layout[data-chrome="workout"] .main { padding-bottom: calc(76px + 172px + var(--vf-safe-bottom) + var(--vf-s4)); }
+  html.rest-running .layout[data-chrome="workout"] .main { padding-bottom: calc(76px + 72px + var(--vf-safe-bottom) + var(--vf-s4)); }
   .layout[data-chrome="workout"] .view { padding-top: 0; }
 
   /* ── Toasts above the tab bar ── */
   .toasts { bottom: calc(var(--vf-tabbar-h) + var(--vf-safe-bottom) + var(--vf-s3)); }
   body:has(.layout[data-chrome="workout"]) .toasts { bottom: calc(76px + var(--vf-safe-bottom) + var(--vf-s3)); }
-  html.rest-running body:has(.layout[data-chrome="workout"]) .toasts { bottom: calc(76px + 172px + var(--vf-safe-bottom) + var(--vf-s3)); }
+  html.rest-running body:has(.layout[data-chrome="workout"]) .toasts { bottom: calc(76px + 72px + var(--vf-safe-bottom) + var(--vf-s3)); }
   body:has(.layout[data-chrome="bare"]) .toasts,
   body:has(.layout[data-chrome="focus"]) .toasts { bottom: calc(var(--vf-safe-bottom) + 96px); }
 
   /* ── Workout ── */
-  .wo { display: grid; gap: var(--vf-s4); }
+  .wo { display: grid; gap: var(--vf-s2); }
   .wo__bar {
     position: sticky;
     top: 0;
@@ -88,9 +88,9 @@
     background: var(--vf-bg);
     border-bottom: 1px solid var(--vf-border);
   }
-  .wo__progress { margin-top: calc(-1 * var(--vf-s1)); }
+  .wo__side { display: contents; }
   .wo__overview { display: none; }
-  .wo__body { display: grid; }
+  .wo__body { display: grid; padding-top: 2px; }
   .wo__nav {
     position: fixed;
     z-index: 25;
@@ -102,15 +102,26 @@
     border-top: 1px solid var(--vf-border);
   }
   .wo__nav .btn { min-height: 52px; }
-  .rest {
+  /* Rest dock: a slim strip docked right on top of the bottom bar (a mini player), never over the sets. */
+  .wo__dock {
     position: fixed;
     z-index: 26;
-    left: calc(var(--vf-s3) + var(--vf-safe-left));
-    right: calc(var(--vf-s3) + var(--vf-safe-right));
-    bottom: calc(76px + var(--vf-safe-bottom) + var(--vf-s2));
-    animation: vf-up var(--vf-dur) var(--vf-ease);
+    left: 0;
+    right: 0;
+    bottom: calc(76px + var(--vf-safe-bottom));
   }
-  .rest .rest__actions .btn { min-height: var(--vf-tap); }
+  .wo__dock .rest, .wo__dock .rest-chip--dock {
+    padding-left: calc(var(--vf-s4) + var(--vf-safe-left));
+    padding-right: calc(var(--vf-s3) + var(--vf-safe-right));
+    box-shadow: 0 -1px 0 var(--vf-border), 0 -8px 24px rgba(15, 20, 36, 0.06);
+  }
+  .wo__dock [data-rest-enter] { animation: vf-up var(--vf-dur) var(--vf-ease); }
+  .wo__dock .rest-chip--dock { box-shadow: inset 0 3px 0 var(--vf-accent-soft), 0 -1px 0 var(--vf-border); }
+  .ex { gap: var(--vf-s3); }
+  .ex__gif { width: 64px; height: 64px; }
+  .ex__titles { gap: 2px; }
+  /* A row brought into view after ✓ clears the sticky bar, the rest strip and the bottom bar. */
+  .set { scroll-margin-top: calc(72px + var(--vf-safe-top)); scroll-margin-bottom: calc(76px + 72px + var(--vf-safe-bottom) + var(--vf-s2)); }
 
   /* Big numbers on the gym phone */
   .stepper--xl { grid-template-columns: 64px 1fr 64px; }
@@ -136,9 +147,10 @@
   /* ── Progress: compact lift cards ── */
   .lift-cards { grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: var(--vf-s2); }
   .lift-card { padding: var(--vf-s3); }
-  .lift-card__name { font-size: var(--vf-fs-s); }
+  /* Names may wrap: two lines are kept for every card, so the values and sparklines stay level. */
+  .lift-card__name { font-size: var(--vf-fs-s); min-height: 2.5em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .lift-card__value { font-size: var(--vf-fs-l); letter-spacing: -0.01em; }
-  .lift-card__spark { margin: var(--vf-s1) 0; min-height: 28px; }
+  .lift-card__spark { margin: auto 0 var(--vf-s1); padding-top: var(--vf-s1); min-height: 28px; }
   .lift-card__goal { font-size: var(--vf-fs-xs); line-height: 1.25; }
   .tbl--cycle th, .tbl--cycle td { padding: var(--vf-s2); }
 
@@ -147,6 +159,14 @@
 
   /* Week view: compact read-only table */
   .tbl--week th, .tbl--week td { padding: var(--vf-s2); }
+  .tbl--week { min-width: 740px; }
+  .tbl--week col.tc-ex { width: 136px; }
+  .tbl--week col.tc-kg { width: 56px; }
+  .tbl--week col.tc-scheme { width: 80px; }
+  .tbl--week.is-editable col.tc-kg { width: 72px; } /* a narrow window with a mouse edits: room for "67,5" in a field */
+  .tbl--week col.tc-rpe { width: 44px; }
+  .tbl--week col.tc-warm { width: 112px; }
+  .tbl--week col.tc-set { width: 48px; }
   .tbl--week .col-ex {
     position: sticky;
     left: 0;
@@ -157,7 +177,7 @@
     background: var(--vf-surface);
     box-shadow: 1px 0 0 var(--vf-border);
   }
-  .tbl--week thead .col-ex { background: var(--vf-surface-2); z-index: 2; }
+  .tbl--week thead .col-ex { background: var(--vf-surface); z-index: 2; }
   .tbl--week .row-ex { align-items: flex-start; }
   .tbl--week .row-ex .gbadge { display: none; }
   .tbl--week .row-ex__name { border-left: 3px solid var(--grp); padding-left: var(--vf-s2); line-height: 1.25; }
@@ -166,8 +186,11 @@
 
 /* Very narrow phones (iPhone SE / mini in zoomed mode) */
 @media (max-width: 380px) {
-  .set { grid-template-columns: 58px 1fr 52px; gap: var(--vf-s2); padding-left: var(--vf-s2); }
+  .set { grid-template-columns: 68px 1fr 52px; gap: var(--vf-s2); padding-left: var(--vf-s2); }
+  .set--compact { grid-template-columns: minmax(0, 1fr) var(--vf-tap); }
+  .rest__actions .btn { padding: 0 var(--vf-s2); }
   .set__check { width: 52px; height: 52px; }
+  .set--compact .set__check { width: var(--vf-tap); height: var(--vf-tap); }
   .stepper--xl { grid-template-columns: 56px 1fr 56px; }
   .stepper--xl .stepper__btn { width: 56px; height: 56px; }
   .home__week { font-size: var(--vf-fs-xl); }

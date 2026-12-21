@@ -107,13 +107,21 @@ export function plannedWeight(slotCode, weekNo, s = state) {
   return rest ? engine.restWeight(s.program, rest, history(s), s.overrides) : null;
 }
 
+/** Rest between sets when the program config says nothing: main and secondary lifts 2 min, the rest 90 s. */
+export const DEFAULT_REST = Object.freeze({ G1: 120, G2: 120, G3: 90, G4: 90, warmup: 30 });
+
 export function restSeconds(group, s = state) {
   const rs = s.program?.config?.restSeconds || {};
-  return rs[group] ?? 60;
+  return rs[group] ?? DEFAULT_REST[group] ?? DEFAULT_REST.G4;
 }
 
 export function warmupRestSeconds(s = state) {
-  return s.program?.config?.restSeconds?.warmup ?? 30;
+  return s.program?.config?.restSeconds?.warmup ?? DEFAULT_REST.warmup;
+}
+
+/** Rep labels for a slot's warm-up sets (from the program config), [] when the config has none. */
+export function warmupRepsFor(sl, s = state) {
+  return engine.warmupReps(sl?.warmups, s.program?.config);
 }
 
 /** Logged work sets of a slot in a given workout, ordered by set_no. */

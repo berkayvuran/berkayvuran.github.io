@@ -162,6 +162,21 @@ describe('warm-ups', () => {
   });
 });
 
+describe('warm-up rep labels (config.warmupReps)', () => {
+  test('labels come from the program config, one per warm-up set', () => {
+    assert.deepEqual(engine.warmupReps(3, FIXTURE_PROGRAM_CONFIG), ['6', '4', '2']);
+    assert.deepEqual(engine.warmupReps(2, FIXTURE_PROGRAM_CONFIG), ['6', '2']);
+    assert.deepEqual(engine.warmupReps(0, FIXTURE_PROGRAM_CONFIG), []);
+  });
+  test('no table, a missing row or a row of the wrong length → no labels (weights only)', () => {
+    assert.deepEqual(engine.warmupReps(3, {}), []);
+    assert.deepEqual(engine.warmupReps(3, null), []);
+    assert.deepEqual(engine.warmupReps(3, { warmupReps: { 2: ['5', '3'] } }), []);
+    assert.deepEqual(engine.warmupReps(3, { warmupReps: { 3: ['5', '3'] } }), []);
+    assert.deepEqual(engine.warmupReps(2, { warmupReps: { 2: [7, '1-3'] } }), ['7', '1-3']);
+  });
+});
+
 describe('parseScheme', () => {
   test('every kind', () => {
     assert.deepEqual(parseScheme('4x5+'), { sets: 4, kind: 'last_set', target: 5, plus: true });
@@ -484,7 +499,10 @@ describe('nextWeightExplanation', () => {
     assert.match(e.reason, /aynı kilo/);
   });
   test('blank week, bodyweight, fixed schemes and missing weight', () => {
-    assert.deepEqual(nextWeightExplanation(adHoc('4x10', 2.5), 30, []), { next: 27.5, delta: 'down', reason: 'Son set 0 < 10 → %10 düşüş' });
+    // No set logged at all: the last set counts as 0 reps and the reason says it was never entered.
+    assert.deepEqual(nextWeightExplanation(adHoc('4x10', 2.5), 30, []), { next: 27.5, delta: 'down', reason: 'Son set girilmedi → %10 düşüş' });
+    assert.deepEqual(nextWeightExplanation(adHoc('4x10', 2.5), 30, [10, 10, 10, 0]).reason, 'Son set 0 < 10 → %10 düşüş');
+    assert.equal(nextWeightExplanation(adHoc('3x10-14', 2.5), 30, [14, 14]).reason, 'Toplam 28 (1 eksik set 0 sayıldı) < 42 → aynı kilo');
     assert.deepEqual(nextWeightExplanation(slotOf('A5'), null, [10, 10, 10]), { next: null, delta: null, reason: 'Vücut ağırlığı' });
     assert.equal(nextWeightExplanation(adHoc('3x5', 2.5), 20, [5, 5, 5]).delta, 'up');
     assert.equal(nextWeightExplanation(adHoc('3x10', 2.5), null, [10, 10, 10]).next, null);
@@ -516,7 +534,9 @@ describe('series for the charts', () => {
   ];
 
   test('mainLiftSeries: G1 1RM estimates and G2 last-set working weights by week', () => {
-    const s = mainLiftSeries(P, history(rows, w), []);
+    // The default lines (no config.chart): the fixture names its own chart lines, so drop them here.
+    const noChart = { ...P, config: { ...P.config, chart: undefined } };
+    const s = mainLiftSeries(noChart, history(rows, w), []);
     assert.equal(s.length, 12);
     assert.deepEqual(s.map((x) => x.weekNo), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
     assert.deepEqual(Object.keys(s[0].g1).sort(), ['A1', 'B1', 'C1']);
@@ -577,6 +597,7 @@ describe('module hygiene', () => {
     const names = [
       'mround', 'epley1RM', 'startWeight', 'warmups', 'parseScheme', 'nextWeight', 'deloadWeight', 'estimate1RM',
       'workingWeight', 'plannedWeight', 'restWeight', 'position', 'nextWeightExplanation', 'mainLiftSeries', 'exerciseSeries',
+      'newCycleSlots',
     ];
     for (const n of names) assert.equal(typeof engine[n], 'function', n);
   });
@@ -619,5 +640,83 @@ describe('mainLiftSeries with config.chart', () => {
     const rows = mainLiftSeries(p, { workouts: [], sets: [] }, []);
     assert.deepEqual(Object.keys(rows[0].g1), ['B1']);
     assert.deepEqual(Object.keys(rows[0].g2Weights), ['C3']);
+  });
+});
+
+describe('newCycleSlots', () => {
+  const byCode = (slots, code) => slots.find((s) => s.code === code);
+  const snapshot = () => JSON.stringify(FIXTURE_PROGRAM);
+
+  test('fresh: the week-12 working weight and best reps become the test, the start weight is recomputed', () => {
+    const before = snapshot();
+    const h = history([
+      ...sets(12, 'A1', 62.5, [5, 5, 5, 8]),
+      ...sets(12, 'C2', 60, [10, 10, 9]),
+      ...sets(11, 'A1', 60, [5, 5, 5, 12]),
+      ...sets(12, 'A1', 100, [20, 20, 20, 20]).map((s) => ({ ...s, program_id: 'other-program' })),
+    ]);
+    const slots = engine.newCycleSlots(P, h, 'fresh');
+    assert.equal(slots.length, FIXTURE_PROGRAM_CONFIG.slots.length);
+
+    const a1 = byCode(slots, 'A1');
+    assert.deepEqual(a1.test, { weightKg: 62.5, reps: 8 });
+    // MROUND(epley(62.5, 8) * 0.85 * 0.72, 2.5) = MROUND(48.44, 2.5) = 47.5
+    assert.equal(a1.startWeightKg, startWeight(epley1RM(62.5, 8), slotOf('A1').startFactor));
+    assert.equal(a1.startWeightKg, 47.5);
+    assert.equal(a1.startWeightManual, false);
+
+    // A manual start weight is replaced by the formula again.
+    const c2 = byCode(slots, 'C2');
+    assert.equal(slotOf('C2').startWeightManual, true);
+    assert.deepEqual(c2.test, { weightKg: 60, reps: 10 });
+    assert.equal(c2.startWeightKg, startWeight(epley1RM(60, 10), slotOf('C2').startFactor));
+    assert.equal(c2.startWeightManual, false);
+
+    assert.equal(snapshot(), before, 'the program is not modified');
+    assert.notEqual(byCode(slots, 'B1'), slotOf('B1'), 'new slot objects');
+  });
+
+  test('fresh: slots without usable week-12 data and bodyweight slots stay as they are', () => {
+    const h = history([
+      ...sets(11, 'A2', 60, [10, 10, 10, 10]),
+      ...sets(12, 'A3', 40, [0, 0, 0]),
+      ...sets(12, 'A5', null, [12, 10, 9]),
+    ]);
+    const slots = engine.newCycleSlots(P, h, 'fresh');
+    for (const code of ['A2', 'A3', 'A5', 'B1', 'C2']) {
+      assert.deepEqual(byCode(slots, code), slotOf(code), code);
+    }
+  });
+
+  test('week10: the week-10 working weight becomes a manual start weight, the test is cleared', () => {
+    const h = history([...sets(10, 'A1', 57.5, [5, 5, 5, 7]), ...sets(12, 'A1', 62.5, [5, 5, 5, 8])]);
+    const asked = [];
+    const planned = (code, wk) => {
+      asked.push(`${code}:${wk}`);
+      return code === 'A2' ? 52.5 : null;
+    };
+    const slots = engine.newCycleSlots(P, h, 'week10', planned);
+    const a1 = byCode(slots, 'A1');
+    assert.equal(a1.startWeightKg, 57.5);
+    assert.equal(a1.startWeightManual, true);
+    assert.deepEqual(a1.test, { weightKg: null, reps: null });
+    assert.equal(asked.includes('A1:10'), false, 'logged week 10 needs no planned weight');
+
+    // Nothing logged in week 10: the planned weight of week 10.
+    const a2 = byCode(slots, 'A2');
+    assert.equal(a2.startWeightKg, 52.5);
+    assert.equal(a2.startWeightManual, true);
+    assert.deepEqual(a2.test, { weightKg: null, reps: null });
+
+    // No week-10 weight at all: unchanged. Bodyweight: unchanged and never asked.
+    assert.deepEqual(byCode(slots, 'A3'), slotOf('A3'));
+    assert.deepEqual(byCode(slots, 'A5'), slotOf('A5'));
+    assert.equal(asked.some((k) => k.startsWith('A5:')), false);
+  });
+
+  test('week10 without a planned callback and unknown modes leave the slots unchanged', () => {
+    assert.deepEqual(engine.newCycleSlots(P, history(), 'week10'), FIXTURE_PROGRAM_CONFIG.slots);
+    assert.deepEqual(engine.newCycleSlots(P, history(sets(12, 'A1', 62.5, [5, 5, 5, 8])), 'other'), FIXTURE_PROGRAM_CONFIG.slots);
+    assert.deepEqual(engine.newCycleSlots(null, history(), 'fresh'), []);
   });
 });

@@ -190,6 +190,53 @@ test('sparkline draws a line with an end dot and handles gaps and empties', () =
   assert.doesNotThrow(() => sparkline());
 });
 
+test('a dashed series is dashed throughout and its end label carries the short name', () => {
+  const svg = lineChart({
+    series: [
+      { id: 'a', label: 'Alpha 1RM', short: 'Alpha', points: [{ x: 1, y: 60 }, { x: 2, y: 62 }] },
+      { id: 'b', label: 'Bravo', short: 'Bravo', dash: true, points: [{ x: 1, y: 40 }, { x: 2, y: 42.5 }] },
+    ],
+    weeks: 12,
+  });
+  assert.match(svg, /class="vf-line" data-series="b"[^>]*stroke-dasharray="7 4"/);
+  assert.doesNotMatch(svg, /class="vf-line" data-series="a"[^>]*stroke-dasharray/);
+  assert.match(svg, /<tspan class="vf-end-name"[^>]*>Alpha<\/tspan> 62</);
+  assert.match(svg, /<tspan class="vf-end-name"[^>]*>Bravo<\/tspan> 42,5</);
+  const html = legend([{ id: 'b', label: 'Bravo', dash: true }, { id: 'p', label: 'planlanan', planned: true }]);
+  assert.match(html, /data-series="b".*stroke-dasharray="5 3"/);
+  assert.match(html, /data-series="p".*stroke-dasharray="2 4"/);
+});
+
+test('end labels that would overlap are pushed apart', () => {
+  const svg = lineChart({
+    series: ['a', 'b', 'c', 'd', 'e'].map((id, i) => ({ id, label: id, short: `Ad ${id}`, points: [{ x: 1, y: 50 }, { x: 5, y: 60 + i * 0.5 }] })),
+    weeks: 12,
+  });
+  const ys = [...svg.matchAll(/class="vf-end-label"[^>]* y="([\d.]+)"/g)].map((m) => Number(m[1])).sort((a, b) => a - b);
+  assert.equal(ys.length, 5);
+  for (let i = 1; i < ys.length; i++) assert.ok(ys[i] - ys[i - 1] >= 14.9, `gap ${ys[i] - ys[i - 1]}`);
+});
+
+test('planned points are hollow on a dotted stretch and alone do not count as data', () => {
+  const pts = [{ x: 4, y: 55, logged: true }, { x: 5, y: 60, logged: true }, { x: 6, y: 55, logged: false }];
+  const svg = lineChart({ series: [{ id: 'x', label: 'X', points: pts }], weeks: 12 });
+  assert.equal(count(svg, /class="vf-dot"/g), 2);
+  assert.equal(count(svg, /class="vf-dot vf-dot--planned"/g), 1);
+  assert.equal(count(svg, /class="vf-line"/g), 1);
+  assert.equal(count(svg, /class="vf-line vf-line--planned"[^>]*stroke-dasharray="2 4"/g), 1);
+  assert.match(svg, /H6: 55 kg \(planlanan\)/);
+  const only = lineChart({ series: [{ id: 'x', label: 'X', points: [{ x: 1, y: 50, logged: false }] }], weeks: 12 });
+  assert.match(only, /Henüz veri yok/);
+  assert.equal(count(only, /vf-dot/g), 0);
+});
+
+test('a goal at the bottom of the data gets room above the baseline', () => {
+  const svg = lineChart({ series: [{ id: 'bw', label: 'BW', points: [{ x: 1, y: 84 }, { x: 2, y: 82 }] }], goals: [{ y: 80 }], weeks: 12 });
+  const goalY = Number(svg.match(/class="vf-goal" x1="[\d.]+" y1="([\d.]+)"/)[1]);
+  const baseY = Number(svg.match(/class="vf-baseline" x1="[\d.]+" y1="([\d.]+)"/)[1]);
+  assert.ok(baseY - goalY > 8, `goal ${goalY} vs baseline ${baseY}`);
+});
+
 test('mount writes chart markup as HTML and anything else as text', () => {
   const el = { innerHTML: '', textContent: '' };
   mount(el, legend(sample()));
