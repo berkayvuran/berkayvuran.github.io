@@ -114,6 +114,7 @@ export const STRINGS = {
   'home.skipConfirm': 'Atla',
   'home.skipped': '{name} atlandı',
   'home.weightMissing': 'kilo girilecek',
+  'home.openSetup': 'Kilolar eksik: Kurulum ekranını aç',
   'home.exercises': '{n} hareket',
   'home.cycleDoneTitle': 'Döngü tamamlandı',
   'home.cycleDoneBody': 'On iki hafta ve dinlenme haftası bitti. Yeni döngü bitirdiğin kilolarla devam etmez: son haftan yeni test setin olur ya da 10. haftanın kilolarına dönersin.',

@@ -49,9 +49,21 @@ export const tests = [
       expect(slots.B2.startWeightKg === 40 && slots.B2.startWeightManual === true, 'manual start saved');
       expect(slots.B1.startWeightKg === 65, 'B1 saved');
 
-      // A reload does not send him back to setup (missing weights are asked later).
+      // A reload does not send him back to setup (missing weights are asked later), but the card offers it.
       await page.reload();
       await page.waitForSelector('.home');
+      await page.click('[data-action="open-setup"]');
+      await page.waitForSelector('.setup');
+    },
+  },
+  {
+    name: 'a program with no start weight at all opens the setup even when this device finished a setup before (database reset)',
+    fn: async ({ page, base }) => {
+      await fresh(page, base, { program: emptyProgram(), hash: '#/home', waitFor: '.setup' });
+      await page.evaluate(() => localStorage.setItem('vf.setup.done.fixture-program', '1'));
+      await page.reload();
+      await page.waitForSelector('.setup');
+      expect((await page.locator('.slot-card').count()) > 0, 'setup cards shown');
     },
   },
 ];

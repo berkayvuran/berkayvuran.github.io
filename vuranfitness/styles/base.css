@@ -1438,3 +1438,4 @@ button.chip--manual { min-height: 32px; }
 }
 .player__sub-btn { min-height: var(--vf-tap); padding: 0 var(--vf-s2); color: var(--vf-text-2); font-weight: 600; }
 .player__sub-btn:hover { color: var(--vf-accent); }
+.wcard__setup { display: inline-flex; align-items: center; min-height: var(--vf-tap); margin-top: var(--vf-s2); font-size: var(--vf-fs-s); color: var(--vf-keep-text); }

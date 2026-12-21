@@ -183,6 +183,10 @@ function workoutCard(weekNo, code, { primary, ctx, eyebrow }) {
             h('span', { class: 'btn__icon', html: iconSvg('play', 18) }), startText),
         ),
     exerciseList(weekNo, code),
+    // Weights still missing (after "finish later", or a program reset): one tap back to the setup screen.
+    !active && store.needsSetup()
+      ? h('a', { class: 'link-btn wcard__setup', href: href('/setup'), 'data-action': 'open-setup' }, t('home.openSetup'))
+      : null,
   );
 }
 

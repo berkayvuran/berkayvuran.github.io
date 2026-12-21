@@ -120,6 +120,10 @@ function shouldShowSetup() {
   const s = store.get();
   if (!store.needsSetup(s)) return false;
   if (s.workouts.length || s.sets.length) return false;
+  // A program with no start weight at all (first run, or reset in the database) always opens the setup, whatever
+  // this device remembers; the "finish later" flag only covers a partly filled setup.
+  const weighted = (s.program?.config?.slots || []).filter((sl) => !sl.bodyweight);
+  if (weighted.length && weighted.every((sl) => sl.startWeightKg === null || sl.startWeightKg === undefined)) return true;
   try {
     return localStorage.getItem(SETUP_DONE_KEY + s.program.id) !== '1';
   } catch {
