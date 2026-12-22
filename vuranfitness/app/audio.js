@@ -7,6 +7,7 @@
 const STORAGE_KEY = 'vf.audio.enabled';
 
 let ctx = null;
+let unlocked = false; // a silent buffer has been played inside a gesture
 let enabled = readEnabled();
 
 function readEnabled() {
@@ -42,7 +43,12 @@ const play = fn => {
   if (!c) return;
   try {
     // iOS reports 'interrupted' after a call or backgrounding; anything not running gets resumed.
-    if (c.state !== 'running') c.resume().catch(() => {});
+    // Outside a gesture that may stay pending: a beep queued now would then sound late, on some later tap.
+    if (c.state !== 'running') {
+      unlocked = false;
+      c.resume().catch(() => {});
+      return;
+    }
     fn(c, c.currentTime + 0.01);
   } catch { /* audio is a nicety, never break the workout */ }
 };
@@ -54,9 +60,10 @@ const play = fn => {
  */
 export async function unlock() {
   const c = getContext();
-  if (!c) return;
+  if (!c || (c.state === 'running' && unlocked)) return;
   try {
     if (c.state !== 'running') await c.resume();
+    unlocked = c.state === 'running';
     const buf = c.createBuffer(1, 1, 22050);
     const src = c.createBufferSource();
     src.buffer = buf;

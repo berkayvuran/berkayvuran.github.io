@@ -163,6 +163,7 @@ export const STRINGS = {
   'workout.restHint': 'Her ✓ sonrası {t} dinlenme sayacı başlar',
   'workout.restHintWarm': 'Her ✓ sonrası {t} dinlenme sayacı başlar, ısınma çipinde {w}',
   'workout.dumbbellHint': 'İki dumbbell\'ın toplamı',
+  'workout.dumbbellHands': 'İki dumbbell\'ın toplamı · her el {kg}',
   'workout.discard': 'Antrenmanı sıfırla',
   'workout.discardTitle': 'Antrenman sıfırlansın mı?',
   'workout.discardBody': 'Bu antrenmanda kaydedilen {n} set ve notlar silinir, antrenman yeniden açılır. Kilolar ve program değişmez.',
@@ -222,6 +223,7 @@ export const STRINGS = {
   'player.changeWeight': 'Değiştir',
   'player.restAfter': 'Bitince {t} dinlenme',
   'player.repsUnit': 'tekrar',
+  'player.amrap': 'Son set: formun bozulmadan yapabildiğin kadar',
   'player.nextWarm': 'Isınma {k} · {kg} × {r}',
   'player.nextWarmNoReps': 'Isınma {k} · {kg}',
 
@@ -246,10 +248,10 @@ export const STRINGS = {
   'timer.sec': '{n} saniye',
 
   // RPE
-  'rpe.low': 'Hafif · 4+ tekrar rezerv',
-  'rpe.7': '3 tekrar rezerv',
-  'rpe.8': '2 tekrar rezerv',
-  'rpe.9': '1 tekrar rezerv',
+  'rpe.low': 'hafif, 4+ tekrar payı bırak',
+  'rpe.7': '3 tekrar payı bırak',
+  'rpe.8': '2 tekrar payı bırak',
+  'rpe.9': '1 tekrar payı bırak',
   'rpe.10': 'Maksimum',
 
   // Summary
@@ -322,7 +324,7 @@ export const STRINGS = {
   'week.colSet': 'Set {n}',
   'week.colNote': 'Not',
   'week.editHint': 'Hücreye tıklayıp yaz. Enter sonraki hücreye geçer, Esc vazgeçer.',
-  'week.readOnly': 'Dar ekranda salt okunur. Düzenlemek için pencereyi genişlet.',
+  'week.readOnly': 'Telefonda yalnızca okunur. Düzeltmek için bilgisayardan aç.',
   'week.plannedLegend': 'Gri italik: planlanan.',
   'week.notePlaceholder': 'Not ekle',
   'week.notNumber': 'Sayı gir, örneğin 52,5. Esc eski değere döner.',

@@ -4,6 +4,7 @@
 //   mini     iPhone 13 Mini emulation on WebKit   (the gym phone)
 //   desktop  1440x900 on Chromium                  (planning and review)
 // Usage: node vuranfitness/tests/e2e/run.mjs [--project mini|desktop] [--grep text] [--headed] [--pw <playwright dir>]
+// --shard i/n runs every n-th test starting at i (1-based): several shards at once finish sooner.
 // Screenshots of failures (and of every step when --shots is given) go to tests/e2e/.out/ (git-ignored).
 
 import { createServer } from 'node:http';
@@ -81,7 +82,8 @@ async function main() {
   const only = opt('--project', null);
   const headed = flag('--headed');
   const shots = flag('--shots');
-  const specs = (await loadSpecs()).filter((t) => !grep || `${t.file} ${t.name}`.includes(grep));
+  const [shard, shards] = opt('--shard', '1/1').split('/').map(Number);
+  const specs = (await loadSpecs()).filter((t) => !grep || `${t.file} ${t.name}`.includes(grep)).filter((_, i) => i % shards === shard - 1);
   let failed = 0, passed = 0, skipped = 0;
   const started = Date.now();
   for (const [projectName, project] of Object.entries(PROJECTS)) {

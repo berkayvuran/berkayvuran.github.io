@@ -1,6 +1,7 @@
 /* Rest timer, timestamp based: endsAt is stored and the remaining time is always derived from Date.now(),
  * so a locked screen, a throttled interval or a suspended tab cannot make it drift.
- * The active endsAt is kept in sessionStorage so a reload mid-rest resumes the same countdown.
+ * The active endsAt is kept in localStorage: iOS drops a home-screen app from memory (and its sessionStorage with it)
+ * when he switches to another app between sets, and the countdown must go on when he comes back.
  * If the stored endsAt is already in the past at load time it is dropped silently (no late onDone). */
 
 const STORAGE_KEY = 'vf.rest.endsAt';
@@ -8,15 +9,15 @@ const STORAGE_KEY = 'vf.rest.endsAt';
 const store = {
   get() {
     try {
-      const v = Number(globalThis.sessionStorage?.getItem(STORAGE_KEY));
+      const v = Number(globalThis.localStorage?.getItem(STORAGE_KEY));
       return Number.isFinite(v) && v > 0 ? v : null;
     } catch { return null; }
   },
   set(v) {
-    try { globalThis.sessionStorage?.setItem(STORAGE_KEY, String(v)); } catch { /* private mode */ }
+    try { globalThis.localStorage?.setItem(STORAGE_KEY, String(v)); } catch { /* private mode */ }
   },
   clear() {
-    try { globalThis.sessionStorage?.removeItem(STORAGE_KEY); } catch { /* private mode */ }
+    try { globalThis.localStorage?.removeItem(STORAGE_KEY); } catch { /* private mode */ }
   }
 };
 

@@ -17,7 +17,8 @@ export function gifThumb(name, className) {
   return h(
     'button',
     { type: 'button', class: ['gif-thumb', className], 'aria-label': t('workout.gifLabel', { name }), onclick: () => openGif(name, url) },
-    h('img', { src: url, alt: '', loading: 'lazy', decoding: 'async', width: '96', height: '96' }),
+    // Not cached yet and no network (gym basement): no thumbnail rather than an empty box.
+    h('img', { src: url, alt: '', loading: 'lazy', decoding: 'async', width: '96', height: '96', onerror: (e) => e.currentTarget.closest('.gif-thumb')?.remove() }),
   );
 }
 

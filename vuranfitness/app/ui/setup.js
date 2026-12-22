@@ -7,7 +7,7 @@ import * as store from '../store.js';
 import * as engine from '../engine.js';
 import * as actions from '../actions.js';
 import { t, fmtKg, fmtNum } from '../i18n.js';
-import { exercisePicker, groupBadge, schemeChip } from './common.js';
+import { exercisePicker, groupBadge, schemeChip, isDumbbell } from './common.js';
 
 const GROUPS = ['G1', 'G2', 'G3', 'G4'];
 let draft = null; // { programId, slots: { [code]: { exercise, custom, testW, testR, start, manual } } }
@@ -128,6 +128,7 @@ function slotCard(slot, ctx) {
     label: t('setup.testWeight'),
     value: d.testW,
     suffix: 'kg',
+    hint: isDumbbell(d.exercise) ? t('workout.dumbbellHint') : null,
     fk: `${fk}:tw`,
     onInput: (v) => {
       d.testW = v;

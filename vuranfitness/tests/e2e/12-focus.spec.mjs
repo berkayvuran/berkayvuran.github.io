@@ -145,7 +145,6 @@ export const tests = [
       const st = await mockState(page);
       expect(st.db.set_logs.filter((s) => s.slot_code === 'A1').length === 4, 'four A1 sets');
 
-      // The last exercise ends on its done step with the finish button.
       await goToSlot(page, 'A6');
       for (const next of ['Set 2 / 3', 'Set 3 / 3']) {
         await page.click('[data-action="step-done"]');
@@ -154,12 +153,15 @@ export const tests = [
       }
       await page.click('[data-action="step-done"]');
       await waitRest(page);
-      await page.locator('.player[data-step="done"]').waitFor({ timeout: 4000 });
+      // A2 to A5 are still open: the end of the last exercise leads back to the first of them, not to finishing.
+      await page.locator('.player[data-slot="A2"]').waitFor({ timeout: 4000 });
+      await openExercise(page, 5);
+      await page.locator('.player[data-slot="A6"][data-step="done"]').waitFor();
       expect((await text(page, '.player__done-title')) === 'Fixture Foxtrot bitti', 'done title');
       expect((await text(page, '.player__done-sets')) === '8 / 8 / 8 @ 15 kg', `sets line: ${await text(page, '.player__done-sets')}`);
       expect((await page.locator('.player .next .next__kg').count()) === 1, 'next-week line');
-      expect((await text(page, '[data-action="step-finish"]')) === 'Antrenmanı bitir', 'finish on the last exercise');
-      await page.click('[data-action="step-finish"]');
+      expect((await text(page, '[data-action="step-next"]')).includes('Fixture Bravo'), 'the way on is the open exercise');
+      await page.click('[data-action="finish"]');
       await page.locator('.sheet--confirm').waitFor();
       await confirm(page);
       await page.waitForSelector('.summary');
@@ -318,6 +320,102 @@ export const tests = [
       problems.push(await fits('[data-action="step-next"]'), ...(await small()));
       const bad = problems.filter(Boolean);
       expect(bad.length === 0, `\n  ${bad.join('\n  ')}`);
+    },
+  },
+  {
+    name: 'a busy machine: the exercise left behind comes back, "Antrenmanı bitir" only when nothing is open',
+    fn: async ({ page, base }) => {
+      await fresh(page, base, { view: 'focus', program: quickProgram(), hash: '#/workout/A', waitFor: '.player[data-slot="A1"]' });
+      // Everything but A2 and A6 is done already; he is on A6, the last one.
+      await page.evaluate(async (mock) => {
+        const m = await import(mock);
+        const p = m.__mock.state().db.programs[0];
+        const n = { A1: 4, A3: 3, A4: 3, A5: 3 };
+        await m.sets.upsert(Object.entries(n).flatMap(([slot, c]) => Array.from({ length: c }, (_, i) => ({ program_id: p.id, week_no: 1, workout_code: 'A', slot_code: slot, set_no: i + 1, weight_kg: slot === 'A5' ? null : 40, reps: 10 }))));
+      }, '/vuranfitness/app/data-mock.js');
+      await waitSynced(page);
+      await page.reload();
+      await page.waitForSelector('.player');
+      await openExercise(page, 5);
+      await page.locator('.player[data-slot="A6"]').waitFor();
+      for (const n of [1, 2, 3]) {
+        await waitCaption(page, `Set ${n} / 3`);
+        await page.click('[data-action="step-done"]');
+        await waitRest(page);
+        if (n === 3) expect((await text(page, '.player-rest [data-rest-next]')) === 'Fixture Bravo', 'the rest names the skipped exercise');
+        await skip(page);
+      }
+      await page.locator('.player[data-slot="A2"]').waitFor();
+      // Its done step elsewhere offers the open one too, and finishing only once nothing is left.
+      await openExercise(page, 5);
+      await page.locator('.player[data-slot="A6"][data-step="done"]').waitFor();
+      expect((await page.locator('[data-action="step-finish"]').count()) === 0, 'no finish while A2 is open');
+      expect((await text(page, '[data-action="step-next"]')).includes('Fixture Bravo'), 'the done step leads to A2');
+      await page.click('[data-action="step-next"]');
+      await page.locator('.player[data-slot="A2"]').waitFor();
+      await passWarmups(page);
+      while ((await page.locator('.player[data-slot="A2"][data-step^="set"]').count()) > 0) {
+        await page.click('[data-action="step-done"]');
+        await waitRest(page);
+        await skip(page);
+      }
+      await page.locator('.player[data-step="done"] [data-action="step-finish"]').waitFor();
+    },
+  },
+  {
+    name: 'iOS closes the app between sets: started again it is back on the same exercise, warm-ups, weight and rest kept',
+    fn: async ({ page, context, base }) => {
+      await fresh(page, base, { view: 'focus', hash: '#/workout/A', waitFor: '.player[data-slot="A1"]' });
+      await page.click('[data-action="edit-weight"]');
+      await page.click('.player .ex__weight .stepper__btn--plus');
+      await page.waitForFunction(() => document.querySelector('.player__big-num')?.textContent === '32,5');
+      await page.click('[data-action="step-done"]');
+      await waitRest(page);
+      // A killed app loses sessionStorage (the mock keeps its sign-in there: hand it over) and starts without a hash.
+      const session = await page.evaluate(() => sessionStorage.getItem('vf.mock.session'));
+      await page.close();
+      const again = await context.newPage();
+      await again.addInitScript((s) => sessionStorage.setItem('vf.mock.session', s), session);
+      await again.goto(`${base}/vuranfitness/?mock=1`);
+      await again.locator('.player[data-slot="A1"] .player-rest:not([hidden])').waitFor();
+      expect((await text(again, '.player-rest [data-rest-next]')).startsWith('Isınma 2 · 37,5 kg'), 'the rest goes on, at the raised weight');
+      await skip(again);
+      await waitCaption(again, 'Isınma 2 / 3');
+      // Two hours later it is a normal start.
+      await again.evaluate(() => {
+        const d = JSON.parse(localStorage.getItem('vf.workout.draft'));
+        d.at -= 3 * 3600 * 1000;
+        localStorage.setItem('vf.workout.draft', JSON.stringify(d));
+      });
+      const later = await context.newPage();
+      await later.addInitScript((s) => sessionStorage.setItem('vf.mock.session', s), session);
+      await later.goto(`${base}/vuranfitness/?mock=1`);
+      await later.locator('.home').waitFor();
+    },
+  },
+  {
+    name: 'the sound is unlocked by a touch (a gesture only on release), so the end of a rest can beep',
+    projects: ['mini'],
+    fn: async ({ page, base }) => {
+      await page.addInitScript(() => {
+        const node = () => ({ connect: (x) => x, start() {}, stop() {}, gain: { setValueAtTime() {}, linearRampToValueAtTime() {} }, frequency: {} });
+        window.__beeps = 0;
+        class Ctx {
+          constructor() { this.state = 'suspended'; this.currentTime = 0; window.__ctx = this; }
+          async resume() { if (['pointerup', 'touchend', 'click', 'keydown'].includes(window.event?.type)) this.state = 'running'; else await new Promise(() => {}); }
+          createBuffer() { return {}; }
+          createBufferSource() { return node(); }
+          createGain() { return node(); }
+          createOscillator() { window.__beeps += 1; return node(); }
+        }
+        window.AudioContext = Ctx;
+        window.webkitAudioContext = Ctx;
+      });
+      await fresh(page, base, { view: 'focus', program: quickProgram(), hash: '#/workout/A', waitFor: '.player[data-slot="A1"]' });
+      await page.tap('[data-action="step-done"]');
+      await page.waitForFunction(() => window.__ctx?.state === 'running');
+      await waitCaption(page, 'Isınma 2 / 3');
+      expect((await page.evaluate(() => window.__beeps)) >= 2, 'the end of the rest beeped');
     },
   },
   {

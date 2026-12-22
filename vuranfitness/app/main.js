@@ -5,7 +5,8 @@ import * as store from './store.js';
 import * as actions from './actions.js';
 import * as audio from './audio.js';
 import * as wakelock from './wakelock.js';
-import { registerServiceWorker, onUpdateAvailable, UPDATE_MESSAGE } from './pwa.js';
+import { registerServiceWorker, precacheGifs, onUpdateAvailable, UPDATE_MESSAGE } from './pwa.js';
+import { gifFor } from './gifs.js';
 import { onRoute, navigate, current, DEFAULT_ROUTE } from './router.js';
 import { initRestTimer, stopRest } from './components/rest-timer.js';
 import { toast, toastError } from './components/toast.js';
@@ -22,7 +23,7 @@ import * as weekScreen from './ui/week.js';
 import * as progressScreen from './ui/progress.js';
 import * as settingsScreen from './ui/settings.js';
 
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.2.0';
 
 const SCREENS = {
   login: loginScreen,
@@ -114,6 +115,11 @@ async function loadProgram() {
   if (snap.fromCache || program.fromCache) toast(t('sync.fromCache'), { id: 'from-cache' });
   phase = 'ready';
   return true;
+}
+
+/** The illustrations of the exercises in the program: fetched ahead, so they also show in a gym without signal. */
+function programGifs() {
+  return [...new Set((store.get().program?.config?.slots || []).map((s) => gifFor(s.exercise)).filter(Boolean))];
 }
 
 function shouldShowSetup() {
@@ -360,7 +366,7 @@ function renderNow({ keep = false } = {}) {
     swRegistered = true;
     // Mock mode (tests, demos) runs without the service worker unless ?sw=1 asks for it: on WebKit the worker's
     // cache warm-up re-fetches every loaded file, and a navigation that aborts those fetches is logged as errors.
-    if (!useMock || location.search.includes('sw=1')) registerServiceWorker();
+    if (!useMock || location.search.includes('sw=1')) registerServiceWorker().then((reg) => precacheGifs(reg, programGifs()));
   }
 }
 
@@ -372,6 +378,7 @@ function onRouteChange(r) {
     window.scrollTo(0, 0);
   }
   renderNow();
+  if (updateWaiting) showUpdate();
   if (changed && viewEl && document.activeElement && document.activeElement !== document.body && !viewEl.contains(document.activeElement)) {
     // Move focus into the new page for keyboard and screen reader users (not on first load).
     viewEl.focus({ preventScroll: true });
@@ -428,7 +435,10 @@ async function boot() {
   store.set({ session });
   try {
     const ok = await loadProgram();
+    // Started from the home screen icon with a session under way (iOS closed the app between two sets): back to it.
+    const resume = ok && !location.hash ? workoutScreen.resumePath() : null;
     if (ok && shouldShowSetup()) navigate('/setup', { replace: true });
+    else if (resume) navigate(resume, { replace: true });
     else if (ok && current()?.name === 'login') navigate(DEFAULT_ROUTE, { replace: true });
   } catch (err) {
     phase = 'error';
@@ -448,16 +458,23 @@ window.addEventListener('unhandledrejection', (e) => {
 });
 // iOS leaves the AudioContext 'interrupted' after a call or a trip to the background, and resume() only works
 // inside a gesture: unlock on every tap and key (cheap; a no-op without WebAudio).
-document.addEventListener('pointerdown', () => audio.unlock(), { capture: true });
-document.addEventListener('keydown', () => audio.unlock(), { capture: true });
+// A touch counts as a gesture on release (pointerup, touchend, click), not on pointerdown; a mouse on press.
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
+  document.addEventListener(type, () => audio.unlock(), { capture: true, passive: true });
+}
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') requestRefresh();
 });
 window.addEventListener('online', () => requestRefresh());
 
-onUpdateAvailable(() => {
+// Not in the middle of a session: the notice waits until he leaves the workout screen.
+let updateWaiting = false;
+function showUpdate() {
+  updateWaiting = document.querySelector('.layout')?.dataset.chrome === 'workout';
+  if (updateWaiting) return;
   toast(UPDATE_MESSAGE, { action: { label: t('app.reload'), onClick: () => location.reload() }, id: 'update' });
-});
+}
+onUpdateAvailable(showUpdate);
 
 // Charts and tables depend on the width: re-render (debounced) when it crosses the layout breakpoint.
 let lastWide = window.matchMedia('(min-width: 900px)').matches;

@@ -26,7 +26,7 @@ const listeners = new Set();
 
 function readMeta() {
   try {
-    return JSON.parse(sessionStorage.getItem(META_KEY) || 'null') || null;
+    return JSON.parse(localStorage.getItem(META_KEY) || 'null') || null;
   } catch {
     return null;
   }
@@ -34,8 +34,8 @@ function readMeta() {
 
 function writeMeta(m) {
   try {
-    if (m) sessionStorage.setItem(META_KEY, JSON.stringify(m));
-    else sessionStorage.removeItem(META_KEY);
+    if (m) localStorage.setItem(META_KEY, JSON.stringify(m));
+    else localStorage.removeItem(META_KEY);
   } catch {
     /* private mode */
   }

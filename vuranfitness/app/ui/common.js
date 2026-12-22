@@ -1,7 +1,7 @@
 // Small building blocks shared by several screens.
 
 import { h } from '../components/dom.js';
-import { t, fmtScheme, rpeText } from '../i18n.js';
+import { t, fmtScheme, rpeText, fmtKg } from '../i18n.js';
 
 /** Section with a heading, optional sub line and optional trailing actions. */
 export function section({ title, sub, actions, className, id, level = 2 }, ...children) {
@@ -106,6 +106,16 @@ export function exercisePicker({ slot, value, custom, onChange, onCustom, fk, la
 export function bodyweightToken() {
   const full = t('setup.bodyweight');
   return h('span', { class: 'bw-token', title: full }, h('span', { 'aria-hidden': 'true' }, t('setup.bodyweightShort')), h('span', { class: 'sr-only' }, full));
+}
+
+/** Lifted with a dumbbell in each hand (the program's plain "Lateral Raises" is the dumbbell version too). */
+export function isDumbbell(name) {
+  return /dumbbell|\bdb\b|^lateral raises?$/i.test(String(name || '').trim());
+}
+
+/** "İki dumbbell'ın toplamı · her el 12,5 kg"; only the first part while there is no weight. */
+export function perHandText(totalKg) {
+  return totalKg === null || totalKg === undefined ? t('workout.dumbbellHint') : t('workout.dumbbellHands', { kg: fmtKg(totalKg / 2) });
 }
 
 /** Empty state block. */

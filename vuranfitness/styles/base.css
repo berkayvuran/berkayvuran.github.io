@@ -120,7 +120,8 @@ html.has-sheet { overflow: hidden; }
 .btn:active:not(:disabled) { transform: scale(0.98); }
 .btn:disabled, .btn[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 .btn--primary { background: var(--vf-accent); color: var(--vf-accent-ink); }
-.btn--secondary { background: var(--vf-surface-2); color: var(--vf-text); border-color: transparent; }
+/* The translucent field fill, not surface-2: on the page background that one is invisible in the light theme. */
+.btn--secondary { background: var(--vf-field-fill); color: var(--vf-text); border-color: transparent; }
 .btn--ghost { background: transparent; color: var(--vf-accent); }
 .btn--danger { background: var(--vf-down-soft); color: var(--vf-down-text); border-color: transparent; }
 .btn--sm { font-size: var(--vf-fs-s); padding: 0 var(--vf-s3); }
@@ -1312,7 +1313,9 @@ button.chip--manual { min-height: 32px; }
    whose single primary action ("Bitti") sits at the bottom of the first screen, in thumb reach. */
 .ex__meta { display: flex; align-items: center; justify-content: space-between; gap: var(--vf-s2); min-width: 0; }
 .ex__meta .ex__last { min-width: 0; }
+/* No last week yet: the switch starts the line instead of floating at its end. */
 .ex__view { flex: none; margin-left: auto; font-size: var(--vf-fs-s); font-weight: 600; white-space: nowrap; }
+.ex__meta > .ex__view:first-child { margin-left: 0; padding-left: 0; }
 
 .player { display: grid; gap: var(--vf-s5); }
 .player__screen { display: flex; flex-direction: column; gap: var(--vf-s3); min-width: 0; }
@@ -1436,6 +1439,7 @@ button.chip--manual { min-height: 32px; }
   .player-rest__fill, .player__dot { transition: none; }
   .player-rest[data-rest-enter] { animation: none; }
 }
-.player__sub-btn { min-height: var(--vf-tap); padding: 0 var(--vf-s2); color: var(--vf-text-2); font-weight: 600; }
+.player__sub-btn { justify-self: center; min-height: var(--vf-tap); padding: 0 var(--vf-s2); color: var(--vf-text-2); font-weight: 600; }
+.player__edit { display: grid; gap: var(--vf-s1); }
 .player__sub-btn:hover { color: var(--vf-accent); }
 .wcard__setup { display: inline-flex; align-items: center; min-height: var(--vf-tap); margin-top: var(--vf-s2); font-size: var(--vf-fs-s); color: var(--vf-keep-text); }

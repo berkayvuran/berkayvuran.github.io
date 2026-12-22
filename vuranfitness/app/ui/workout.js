@@ -30,14 +30,17 @@ import * as actions from '../actions.js';
 import * as wakelock from '../wakelock.js';
 import { href } from '../router.js';
 import { t, fmtKg, fmtNum, fmtReps, fmtDate, fmtScheme, fmtClock } from '../i18n.js';
-import { groupBadge, schemeChip, rpeBadge, empty } from './common.js';
+import { groupBadge, schemeChip, rpeBadge, empty, isDumbbell, perHandText } from './common.js';
 import { workoutName, syncChip } from './shell.js';
 
 const PIN_KEY = 'vf.workout.pin';
 const DRAFT_KEY = 'vf.workout.draft';
 const VIEW_KEY = 'vf.workoutView'; // 'focus' (default: one step at a time, ui/player.js) | 'list' (every set)
 
-let draft = readJSON(DRAFT_KEY) || null; // { key, index, weights, reps, notes, warm, notesOpen, edit }
+const DRAFT_MAX_MS = 12 * 3600 * 1000; // an older draft is dropped (see loadDraft, which needs this already set)
+const RESUME_MS = 2 * 3600 * 1000; // a start within this time goes straight back to the session
+
+let draft = loadDraft(); // { key, index, weights, reps, notes, warm, notesOpen, edit }
 let mode = null; // 'session' | 'summary' | 'skipped' | 'closed'
 let focusNext = null;
 let setToast = null; // the "Set n kaydedildi · Geri al" toast; it belongs to the moment, so leaving the exercise closes it
@@ -100,6 +103,31 @@ function writeJSON(key, v) {
   }
 }
 
+// The draft lives in localStorage: iOS drops a home-screen app from memory (sessionStorage goes with it) as soon as
+// he spends a while in another app between sets, and the warm-ups, weight and reps of the session must still be there.
+// An old draft is dropped: a workout opened again on another day starts clean.
+function loadDraft() {
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+    return d && Date.now() - (d.at || 0) < DRAFT_MAX_MS ? d : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The workout to go straight back to when the app is started afresh (iOS closed it between two sets), or null.
+ * Only a session he touched in the last two hours, still open this week, with a warm-up or a set done.
+ */
+export function resumePath() {
+  if (!draft?.key || Date.now() - (draft.at || 0) > RESUME_MS) return null;
+  const [pid, wk, code] = draft.key.split(':');
+  const pos = store.position();
+  if (!pos || pid !== String(store.get().program?.id) || pos.weekNo !== Number(wk) || !pos.pending.includes(code)) return null;
+  const begun = store.workoutProgress(pos.weekNo, code).loggedSets > 0 || Object.values(draft.warm || {}).some((w) => (w || []).some(Boolean));
+  return begun ? `/workout/${code}` : null;
+}
+
 function readPin() {
   return readJSON(PIN_KEY);
 }
@@ -115,7 +143,7 @@ function clearPin() {
 function draftFor(weekNo, code) {
   const key = `${store.get().program.id}:${weekNo}:${code}`;
   if (!draft || draft.key !== key) {
-    // A new draft (first open, or the app was killed and sessionStorage dropped) starts on the first exercise that
+    // A new draft (first open, or the last one was too old) starts on the first exercise that
     // still has an open set: a resumed workout does not reopen on a finished exercise.
     const slots = store.slotsForWorkout(code);
     const open = slots.findIndex((s) => store.setsFor(weekNo, code, s.code).length < store.setCount(s));
@@ -127,7 +155,15 @@ function draftFor(weekNo, code) {
 }
 
 function saveDraft() {
-  writeJSON(DRAFT_KEY, draft);
+  try {
+    if (!draft) localStorage.removeItem(DRAFT_KEY);
+    else {
+      draft.at = Date.now();
+      localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    }
+  } catch {
+    /* private mode */
+  }
 }
 
 /** Write the note drafts of this workout that have a logged set to carry them (quietly, no re-render). */
@@ -139,7 +175,7 @@ function flushNotes(weekNo, code) {
   saveDraft();
 }
 
-// A killed standalone app drops sessionStorage: write pending notes when the page goes hidden.
+// The app may be closed while it is hidden: write pending notes when the page goes hidden.
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'hidden' || !draft || !draft.key) return;
@@ -364,7 +400,7 @@ function playerScreen(ctx, weekNo, code, sl, d, isRest, slots, prog, railChip) {
   const step = stepOf({ sl, d, logged, weight });
   const meta = restMeta();
   const resting = !!(meta && meta.slot === sl.code && restRunning());
-  const isLast = d.index >= slots.length - 1;
+  const nextIndex = nextOpenIndex(weekNo, code, slots, d.index);
   const repsFor = (n) => {
     if (reps[n] === undefined || reps[n] === null) reps[n] = defaultReps(sl, sc, n, last);
     return reps[n];
@@ -378,9 +414,7 @@ function playerScreen(ctx, weekNo, code, sl, d, isRest, slots, prog, railChip) {
     weight,
     step,
     resting,
-    isRest,
-    isLast,
-    nextName: isLast ? null : slots[d.index + 1]?.exercise,
+    nextName: nextIndex >= 0 ? slots[nextIndex].exercise : null,
     fkBase,
     restChip: railChip,
     head: exerciseHead(ctx, weekNo, sl, isRest, last, fkBase, true),
@@ -414,8 +448,9 @@ function playerScreen(ctx, weekNo, code, sl, d, isRest, slots, prog, railChip) {
       repsFor(n);
       return logSet(ctx, weekNo, code, sl, n, reps, null, d);
     },
-    onNext: () => goTo(ctx, weekNo, code, d.index + 1),
+    onNext: () => goTo(ctx, weekNo, code, nextIndex),
     onFinish: () => finish(ctx, weekNo, code, prog),
+    viewToggle: viewToggle(ctx),
     onShowList: () => setViewMode(ctx, 'list'),
   });
 }
@@ -491,13 +526,25 @@ function afterRestEdge(ended, started) {
   if (cur.code !== ended) return;
   markSwap();
   if (exerciseComplete(weekNo, code, cur)) {
-    const next = slots.findIndex((s, i) => i > draft.index && store.setsFor(weekNo, code, s.code).length < store.setCount(s));
+    const next = nextOpenIndex(weekNo, code, slots, draft.index);
     if (next >= 0) {
       goTo(ctx, weekNo, code, next);
       return;
     }
   }
   ctx.rerender();
+}
+
+/**
+ * The exercise to do after `from`: the next one with an open set, then the ones before it (a machine was busy and he
+ * went on with the others), -1 when everything else is done.
+ */
+function nextOpenIndex(weekNo, code, slots, from) {
+  for (let k = 1; k < slots.length; k++) {
+    const i = (from + k) % slots.length;
+    if (!exerciseComplete(weekNo, code, slots[i])) return i;
+  }
+  return -1;
 }
 
 function exerciseComplete(weekNo, code, sl) {
@@ -685,7 +732,8 @@ function exerciseHead(ctx, weekNo, sl, isRest, last, fkBase, compact) {
       h('p', { class: 'eyebrow ex__eyebrow' }, groupBadge(sl.group), h('span', { class: 'ex__eyebrow-text' }, `${t(`group.${sl.group}`)} · ${fmtScheme(sl.scheme)}`)),
       h('h2', { class: 'ex__name', id: `${fkBase}-name` }, sl.exercise),
       rpe ? h('div', { class: 'ex__chips' }, rpe) : null,
-      h('div', { class: 'ex__meta' }, lastLine, viewToggle(ctx)),
+      // The player keeps the switch on its step rail; without a last week there is no line at all.
+      compact ? lastLine : h('div', { class: 'ex__meta' }, lastLine, viewToggle(ctx)),
     ),
     gifThumb(sl.exercise, 'ex__gif'),
   );
@@ -710,6 +758,7 @@ function workingWeightBlock(ctx, weekNo, code, sl, d, weight, fkBase, { paintWar
     onChange: (v) => {
       d.weights[sl.code] = v;
       saveDraft();
+      paintHands(v);
       paintWarmups?.(v);
       refreshNext?.();
     },
@@ -719,8 +768,12 @@ function workingWeightBlock(ctx, weekNo, code, sl, d, weight, fkBase, { paintWar
       ctx.rerender();
     },
   });
-  // Dumbbell exercises log the total of both dumbbells (the workbook's convention): say so under the stepper.
-  const isDumbbell = /dumbbell|\bdb\b/i.test(sl.exercise || '');
+  // Dumbbell exercises log the total of both dumbbells (the workbook's convention): say so, and what each hand takes.
+  const hands = isDumbbell(sl.exercise) ? h('p', { class: 'ex__note', role: 'note' }) : null;
+  function paintHands(v) {
+    if (hands) hands.textContent = perHandText(v);
+  }
+  paintHands(weight);
   return h(
     'div',
     { class: ['ex__weight', weight === null && 'is-missing'] },
@@ -728,7 +781,7 @@ function workingWeightBlock(ctx, weekNo, code, sl, d, weight, fkBase, { paintWar
     h('span', { class: 'ex__weight-label sr-only', id: `${fkBase}-wl` }, t('workout.weight')),
     st,
     weight === null ? h('p', { class: 'ex__hint', role: 'note' }, t('workout.weightHint')) : null,
-    isDumbbell ? h('p', { class: 'ex__note', role: 'note' }, t('workout.dumbbellHint')) : null,
+    hands,
   );
 }
 
@@ -928,6 +981,7 @@ function removeLoggedSet(weekNo, code, sl, n, d) {
   delete d.edit[`${sl.code}:${n}`];
   saveDraft();
   actions.removeSet({ week_no: weekNo, workout_code: code, slot_code: sl.code, set_no: n });
+  if (!store.get().sets.some((x) => x.week_no === weekNo && x.workout_code === code)) actions.discardWorkout(weekNo, code);
   toast(t('workout.setRemoved', { n }), {
     id: 'set-saved',
     duration: 6000,
@@ -972,11 +1026,8 @@ function nextUp(weekNo, code, sl, d, { justLogged = null, warmIndex = null, numb
   }
   const slots = store.slotsForWorkout(code);
   const at = slots.findIndex((s) => s.code === sl.code);
-  for (const s of slots.slice(at + 1)) {
-    if (store.setsFor(weekNo, code, s.code).length >= store.setCount(s)) continue;
-    return s.exercise; // just the name: the strip is narrow and the weight shows once there
-  }
-  return null;
+  const next = nextOpenIndex(weekNo, code, slots, at);
+  return next >= 0 ? slots[next].exercise : null; // just the name: the strip is narrow, the weight shows once there
 }
 
 async function finish(ctx, weekNo, code, prog) {

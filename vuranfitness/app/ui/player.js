@@ -17,8 +17,8 @@ import { stepper } from '../components/stepper.js';
 import { addRest, skipRest } from '../components/rest-timer.js';
 import * as store from '../store.js';
 import * as engine from '../engine.js';
-import { t, fmtNum, fmtKg, fmtClock } from '../i18n.js';
-import { rpeBadge } from './common.js';
+import { t, fmtNum, fmtKg, fmtClock, rpeText } from '../i18n.js';
+import { isDumbbell, perHandText } from './common.js';
 
 const SETTLE_MS = 600;
 let swapAt = 0;
@@ -154,7 +154,8 @@ function rail(o) {
         onclick: onShowList,
       }, setsInner)
     : h('span', { class: 'player__track', role: 'img', 'aria-label': t('player.railSetsLabel', { n: 0, total: sc.sets }) }, setsInner);
-  return h('div', { class: 'player__rail' }, warm, sets, o.restChip || null);
+  // The switch to the full list sits at the end of the rail; the chip of another exercise's rest takes its place.
+  return h('div', { class: 'player__rail' }, warm, sets, o.restChip || null, o.viewToggle || null);
 }
 
 /**
@@ -165,11 +166,10 @@ function rail(o) {
  * @param {number|null} o.weight working weight
  * @param {object} o.step from stepOf()
  * @param {boolean} o.resting this exercise's rest runs
- * @param {boolean} o.isRest a rest-week workout (no next-week line)
- * @param {boolean} o.isLast the last exercise of the workout
- * @param {string|null} o.nextName name of the exercise after this one
+ * @param {string|null} o.nextName the exercise to do after this one (one skipped earlier counts), null when all are done
  * @param {HTMLElement|null} [o.restChip] chip back to another exercise's rest (phone), shown in the rail
- * @param {HTMLElement} o.head exercise header (with the view switch)
+ * @param {HTMLElement} o.head exercise header
+ * @param {HTMLElement} o.viewToggle the switch to the full set list
  * @param {HTMLElement} o.notes notes disclosure
  * @param {HTMLElement|null} o.weightBlock the working-weight block (set step), null for bodyweight
  * @param {(n: number) => number} o.repsFor reps drafted for set n (default filled in)
@@ -228,10 +228,11 @@ function warmStage(o) {
         h('span', { class: 'player__big-num' }, fmtNum(step.kg)),
         h('span', { class: 'player__big-unit' }, 'kg'),
         step.reps ? h('span', { class: 'player__big-reps' }, `× ${step.reps}`) : null),
+      isDumbbell(o.sl.exercise) ? h('p', { class: 'player__sub' }, perHandText(step.kg)) : null,
       // The working weight: a quiet line with "Değiştir"; tapping it brings the −/+ block so the plan can be
       // adjusted before the first warm-up (the warm-up weights follow).
       o.weightBlock
-        ? o.weightBlock
+        ? h('div', { class: 'player__edit' }, h('p', { class: 'player__sub' }, t('workout.weight')), o.weightBlock)
         : o.weight !== null && o.weight !== undefined
           ? h('button', { type: 'button', class: 'link-btn player__sub player__sub-btn', 'data-action': 'edit-weight', onclick: o.onEditWeight },
               `${t('player.workingWeight', { kg: fmtKg(o.weight) })} · ${t('player.changeWeight')}`)
@@ -246,7 +247,9 @@ function setStage(o, sc) {
   const { step, fkBase } = o;
   const n = step.n;
   const target = o.targetText(sc, n);
-  const rpe = rpeBadge(o.sl.rpe);
+  // One line under the caption says how hard the set should be: the "+" set is as many as he can, an RPE set leaves reps.
+  const effort = sc.plus && n === sc.sets ? t('player.amrap') : o.sl.rpe ? `${t('workout.rpe', { v: o.sl.rpe })} · ${rpeText(o.sl.rpe)}` : '';
+  const sub = [o.sl.bodyweight ? t('workout.bodyweight') : '', effort].filter(Boolean).join(' · ');
   const reps = stepper({
     value: o.repsFor(n),
     step: 1,
@@ -263,10 +266,9 @@ function setStage(o, sc) {
     { class: 'player__stage player__stage--set' },
     h('div', { class: 'player__body' },
       caption(t('player.set', { n, total: step.total }),
-        h('span', { class: 'player__caption-extra' },
-          target ? h('span', { class: 'player__target' }, t('player.target', { v: target })) : null,
-          rpe)),
-      o.weightBlock || h('p', { class: 'player__sub' }, t('workout.bodyweight')),
+        target ? h('span', { class: 'player__caption-extra' }, h('span', { class: 'player__target' }, t('player.target', { v: target }))) : null),
+      sub ? h('p', { class: 'player__sub' }, sub) : null,
+      o.weightBlock,
       h('div', { class: 'player__reps' }, reps)),
     h('div', { class: 'player__actions' },
       doneButton(t('player.done'), () => o.onSetDone(n)),
@@ -303,10 +305,10 @@ function restStage(o) {
 
 function doneStage(o) {
   const { sl } = o;
-  const primary = o.isLast
+  const primary = !o.nextName
     ? settle(h('button', { type: 'button', class: 'btn btn--primary btn--block player__done', 'data-action': 'step-finish', onclick: once(() => o.onFinish()) }, t('workout.finishAction')))
     : settle(h('button', { type: 'button', class: 'btn btn--primary btn--block player__done', 'data-action': 'step-next', onclick: once(() => o.onNext()) },
-        h('span', { class: 'player__done-text' }, t('player.nextExercise', { name: o.nextName || '' })),
+        h('span', { class: 'player__done-text' }, t('player.nextExercise', { name: o.nextName })),
         h('span', { class: 'btn__icon', html: iconSvg('chevronRight', 20) })));
   return h(
     'div',

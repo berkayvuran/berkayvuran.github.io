@@ -35,7 +35,7 @@ as a whole. The test suite (`tests/sw.test.mjs`) fails when `VERSION` is stale o
 ## Tests
 
 ```sh
-node --test vuranfitness/tests/          # engine and other unit tests (node:test)
+node --test 'vuranfitness/tests/*.test.mjs'   # engine and other unit tests (node:test)
 node vuranfitness/tests/e2e/run.mjs      # Playwright end to end, mock adapter (iPhone 13 Mini WebKit + desktop Chromium)
 ```
 
@@ -59,7 +59,7 @@ free Supabase project does not pause. It fails until step 2 has created that tab
 Open https://berkayvuran.com/vuranfitness/ in Safari, Share, **Add to Home Screen**, then check:
 
 - [ ] It opens full screen from the home screen icon (no Safari bars).
-- [ ] The screen stays on during a session (Screen Wake Lock, iOS 16.4 or later).
+- [ ] The screen stays on during a session (Screen Wake Lock; in a home-screen app it needs iOS 18.4 or later).
 - [ ] A set saved with Wi-Fi and mobile data off is kept, and syncs once the connection is back.
 - [ ] The rest beeps are audible (the ring/silent switch can mute web audio, so check with it on ring).
 - [ ] The status bar clock is readable on the light and the dark theme (status bar style "default").

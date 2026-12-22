@@ -95,6 +95,20 @@ export async function registerServiceWorker() {
 }
 
 /**
+ * Ask the worker to cache these GIFs now (see WARM in sw.js); ones it already has cost nothing.
+ * @param {ServiceWorkerRegistration|null} reg
+ * @param {string[]} files paths relative to the app folder
+ */
+export function precacheGifs(reg, files) {
+  if (!reg || !files.length) return;
+  const urls = files.map(f => new URL(f, new URL('../', import.meta.url)).href);
+  const send = worker => worker.postMessage({ type: 'WARM', urls });
+  if (reg.active) { send(reg.active); return; }
+  const worker = reg.installing || reg.waiting;
+  worker?.addEventListener('statechange', () => { if (worker.state === 'activated') send(worker); });
+}
+
+/**
  * Subscribes to "a new version is active" (show UPDATE_MESSAGE, offer a reload).
  * @param {() => void} cb
  * @returns {() => void} unsubscribe
