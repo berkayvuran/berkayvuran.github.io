@@ -428,7 +428,7 @@ function seo(lang, slug, data = {}) {
   const cos = companiesFromCv('en').join(', ');
   const builderCount = parseBuilder(lang).cards.length;
   const en = {
-    '': ['Berkay Vuran | Product Leader & Builder', `Berkay Vuran is a product leader with 7+ years across AI, telco, health, logistics and proptech. Explore his CV, showcase, writing and ${builderCount} live AI-built products.`],
+    '': ['Berkay Vuran | Product Leader & Builder', `Berkay Vuran is a product leader with 7+ years in product and business analysis across AI, telecom, health, logistics and proptech. Explore his CV, showcase, writing and ${builderCount} live AI-built products.`],
     about: ['About Berkay Vuran | Product Leader', 'About Berkay Vuran: a product leader integrating AI, ML and data into real-world workflows, aligning cross-functional teams with business reality. Currently leading a Product Analysis team at SESTEK.'],
     cv: ['CV | Berkay Vuran', `Résumé of Berkay Vuran: product management and analysis roles at ${cos}, plus education, volunteering, publications and test scores. Download the PDF.`],
     references: ['References | Berkay Vuran', `${data.total} testimonials from managers, peers and clients about working with Berkay Vuran across ${data.groups.length} organizations.`],
@@ -437,7 +437,7 @@ function seo(lang, slug, data = {}) {
     builder: [`Product Builder: ${builderCount} AI-built apps | Berkay Vuran`, `${builderCount} browser-based apps, games and tools built with AI by Berkay Vuran, including a Product Graveyard, a PM decision simulator and more.`]
   };
   const tr = {
-    '': ['Berkay Vuran | Ürün Lideri ve Üretici', `Berkay Vuran; yapay zeka, telekom, sağlık, lojistik ve proptech alanlarında 7+ yıl deneyimli bir ürün lideri. CV, vitrin, yazılar ve AI ile inşa edilmiş ${builderCount} canlı ürünü keşfedin.`],
+    '': ['Berkay Vuran | Ürün Lideri ve Üretici', `Berkay Vuran; yapay zeka, telekom, sağlık, lojistik ve proptech sektörlerinde ürün ve iş analizinde 7+ yıl deneyimli bir ürün lideri. CV, vitrin, yazılar ve AI ile inşa edilmiş ${builderCount} canlı ürünü keşfedin.`],
     about: ['Hakkımda | Berkay Vuran', 'Berkay Vuran hakkında: AI, ML ve veriyi gerçek iş akışlarına entegre eden, ekipleri iş gerçekleriyle hizalayan bir ürün lideri. Şu anda SESTEK’te Ürün Analizi ekibine liderlik ediyor.'],
     cv: ['Özgeçmiş (CV) | Berkay Vuran', `Berkay Vuran’ın özgeçmişi: ${cos} gibi kurumlarda ürün yönetimi ve analiz rolleri; eğitim, gönüllülük, yayınlar ve sınav sonuçları. PDF olarak indirin.`],
     references: ['Referanslar | Berkay Vuran', `Yöneticilerden, ekip arkadaşlarından ve müşterilerden ${data.groups.length} kurumdan ${data.total} referans.`],
@@ -450,7 +450,7 @@ function seo(lang, slug, data = {}) {
 }
 
 function jsonLd(lang, slug, data, s) {
-  const person = { '@type': 'Person', '@id': ORIGIN + '/#person', name: 'Berkay Vuran', url: ORIGIN + '/', image: ORIGIN + '/assets/images/avatars/my-avatar-160.webp', telephone: '+90 542 423 99 30', jobTitle: 'Conversational Intelligence PA Team Leader', worksFor: { '@type': 'Organization', name: 'SESTEK' }, address: { '@type': 'PostalAddress', addressLocality: 'Ankara', addressCountry: 'TR' }, sameAs: ['https://www.linkedin.com/in/berkayvuran', 'https://github.com/berkayvuran', 'https://twitter.com/vuranberkay', 'https://www.instagram.com/vuran.berkay/', 'https://www.facebook.com/vuranberkay', 'https://berkayvuran.medium.com/'] };
+  const person = { '@type': 'Person', '@id': ORIGIN + '/#person', name: 'Berkay Vuran', url: ORIGIN + '/', image: ORIGIN + '/assets/images/avatars/my-avatar-160.webp', telephone: '+90 542 423 99 30', jobTitle: 'Conversational Intelligence Product Analysis Team Leader', worksFor: { '@type': 'Organization', name: 'SESTEK' }, address: { '@type': 'PostalAddress', addressLocality: 'Ankara', addressCountry: 'TR' }, sameAs: ['https://www.linkedin.com/in/berkayvuran', 'https://github.com/berkayvuran', 'https://twitter.com/vuranberkay', 'https://www.instagram.com/vuran.berkay/', 'https://www.facebook.com/vuranberkay', 'https://berkayvuran.medium.com/'] };
   const crumbs = { '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: UI[lang].home, item: abs(lang, '') }].concat(slug ? [{ '@type': 'ListItem', position: 2, name: NAV[lang][slug], item: abs(lang, slug) }] : []) };
   const page = { '@type': slug === 'cv' || slug === 'about' ? 'ProfilePage' : slug === 'blog' ? 'Blog' : 'CollectionPage', '@id': abs(lang, slug) + '#page', url: abs(lang, slug), name: s.title, description: s.description, inLanguage: lang, isPartOf: { '@id': ORIGIN + '/#website' }, mainEntity: { '@id': ORIGIN + '/#person' } };
   const graph = [person, { '@type': 'WebSite', '@id': ORIGIN + '/#website', url: ORIGIN + '/', name: 'Berkay Vuran', inLanguage: LANGS, publisher: { '@id': ORIGIN + '/#person' } }, page, crumbs];
@@ -495,7 +495,7 @@ function homeWidgets(lang, blog, builder) {
   const src = x => fixUrls(`src="${x}"`).slice(5, -1);
   return `<aside class="widgets" aria-label="Highlights"><div class="wcol">
       <section class="widget w-contact"><h2>${esc(u.contact)}</h2>${contactCard(lang)}</section>
-      <a class="widget w-builder" href="${url(lang, 'builder')}" data-app="builder"><span class="w-badge">Product Builder</span><b>${builder.cards.length} ${esc(u.liveProducts)} →</b><span>${esc(u.productsSub)}</span></a>
+      <a class="widget w-builder" href="${url(lang, 'builder')}" data-app="builder"><span class="w-badge" lang="en">Product Builder</span><b>${builder.cards.length} ${esc(u.liveProducts)} →</b><span>${esc(u.productsSub)}</span></a>
       <a class="widget w-now" href="${url(lang, 'cv')}" data-app="cv">${orgTile(cv.org, 'lg-w')}<h2>${esc(u.now)}</h2><b>${esc(cv.role)}</b><span>${esc(cv.org)}${cv.date ? ' · ' + esc(cv.date) : ''}</span><em>${esc(u.viewCv)} →</em></a>
       <section class="widget w-posts"><h2>${esc(u.latest)}</h2><ul role="list">${blog.slice(0, 3).map(p => `<li><a href="${esc(p.href)}" target="_blank" rel="noopener noreferrer"><b>${esc(p.title)}</b><time datetime="${esc(p.date)}">${esc(fmtDate(p.date, lang))}</time></a></li>`).join('')}</ul></section>
 </div><div class="wcol">
