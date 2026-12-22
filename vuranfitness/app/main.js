@@ -267,6 +267,7 @@ document.addEventListener('click', () => endPress(0), { capture: true, passive: 
 document.addEventListener('pointercancel', () => endPress(0), { capture: true, passive: true });
 document.addEventListener('pointermove', (e) => { if (pressedAt && e.pointerType === 'mouse' && e.buttons === 0) endPress(0); }, { capture: true, passive: true });
 window.addEventListener('blur', () => endPress(0));
+document.addEventListener('visibilitychange', () => endPress(0)); // the app went to the background under the finger
 
 function scheduleRender() {
   if (renderQueued) return;
@@ -279,6 +280,7 @@ function scheduleRender() {
     renderQueued = false;
     if (pressedAt && Date.now() - pressedAt < PRESS_MAX_MS) {
       renderAfterPress = true;
+      endPress(PRESS_MAX_MS); // should its release never arrive
       return;
     }
     renderNow({ keep: true });

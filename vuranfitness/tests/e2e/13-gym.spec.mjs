@@ -76,6 +76,30 @@ export const tests = [
     },
   },
   {
+    name: 'a touch that turns into a scroll, or the app going to the background, never leaves the screen stale',
+    fn: async ({ page, base }) => {
+      await fresh(page, base, { waitFor: '.home' });
+      const state = () => text(page, '.pill[data-code="C"] .pill__state');
+      const change = (finished) => page.evaluate(async (f) => {
+        const store = await import('/vuranfitness/app/store.js');
+        const row = { program_id: store.get().program.id, week_no: 1, workout_code: 'C', started_at: '2026-10-01T08:00:00Z', finished_at: f ? '2026-10-01T09:00:00Z' : null, skipped: false, notes: null };
+        store.set({ workouts: [...store.get().workouts.filter((w) => w.workout_code !== 'C'), row] });
+      }, finished);
+      const fire = (type) => page.evaluate((t) => (t === 'visibilitychange' ? document : document.body).dispatchEvent(
+        t === 'visibilitychange' ? new Event(t) : new PointerEvent(t, { bubbles: true, pointerType: 'touch', pointerId: 7 })), type);
+      for (const [end, finished] of [['pointercancel', false], ['visibilitychange', true]]) {
+        const before = await state();
+        await fire('pointerdown');
+        await change(finished);
+        await page.waitForTimeout(250);
+        expect((await state()) === before, `${end}: nothing is replaced under the finger`);
+        await fire(end);
+        await page.waitForTimeout(250);
+        expect((await state()) !== before, `${end}: the change shows at once (${before})`);
+      }
+    },
+  },
+  {
     name: 'a double tap on an exercise in the list never logs a set',
     fn: async ({ page, base }) => {
       await start(page, base);
