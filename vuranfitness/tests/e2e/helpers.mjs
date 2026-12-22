@@ -19,6 +19,13 @@ export function emptyProgram() {
   return p;
 }
 
+/** The fixture program, started, but with nothing known about one exercise's weight. */
+export function programWithoutWeight(code) {
+  const p = JSON.parse(JSON.stringify(FIXTURE_PROGRAM));
+  Object.assign(p.config.slots.find((s) => s.code === code), { startWeightKg: null, startWeightManual: false, test: { weightKg: null, reps: null } });
+  return p;
+}
+
 /**
  * Fresh, independent app state: clear storage on the origin, reset the mock (optionally with another program and
  * seeded history), optionally sign in, then reload on `hash` and wait for the screen.

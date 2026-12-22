@@ -37,10 +37,11 @@ const PIN_KEY = 'vf.workout.pin';
 const DRAFT_KEY = 'vf.workout.draft';
 const VIEW_KEY = 'vf.workoutView'; // 'focus' (default: one step at a time, ui/player.js) | 'list' (every set)
 
-const DRAFT_MAX_MS = 12 * 3600 * 1000; // an older draft is dropped (see loadDraft, which needs this already set)
+const DRAFT_MAX_MS = 12 * 3600 * 1000; // an older draft is dropped (see loadDrafts, which needs this already set)
 const RESUME_MS = 2 * 3600 * 1000; // a start within this time goes straight back to the session
 
-let draft = loadDraft(); // { key, index, weights, reps, notes, warm, notesOpen, edit }
+const drafts = loadDrafts(); // one per workout, by key: a look at another workout does not lose this one's
+let draft = null; // the one on screen: { key, at, index, weights, reps, notes, warm, notesOpen, edit, weightEdit, weightOk }
 let mode = null; // 'session' | 'summary' | 'skipped' | 'closed'
 let focusNext = null;
 let setToast = null; // the "Set n kaydedildi · Geri al" toast; it belongs to the moment, so leaving the exercise closes it
@@ -103,16 +104,20 @@ function writeJSON(key, v) {
   }
 }
 
-// The draft lives in localStorage: iOS drops a home-screen app from memory (sessionStorage goes with it) as soon as
+// Drafts live in localStorage: iOS drops a home-screen app from memory (sessionStorage goes with it) as soon as
 // he spends a while in another app between sets, and the warm-ups, weight and reps of the session must still be there.
 // An old draft is dropped: a workout opened again on another day starts clean.
-function loadDraft() {
+function loadDrafts() {
   try {
-    const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
-    return d && Date.now() - (d.at || 0) < DRAFT_MAX_MS ? d : null;
+    const all = Object.entries(JSON.parse(localStorage.getItem(DRAFT_KEY) || '{}'));
+    return Object.fromEntries(all.filter(([key, d]) => d && d.key === key && isFresh(d)));
   } catch {
-    return null;
+    return {};
   }
+}
+
+function isFresh(d) {
+  return Date.now() - (d.at || 0) < DRAFT_MAX_MS;
 }
 
 /**
@@ -120,12 +125,16 @@ function loadDraft() {
  * Only a session he touched in the last two hours, still open this week, with a warm-up or a set done.
  */
 export function resumePath() {
-  if (!draft?.key || Date.now() - (draft.at || 0) > RESUME_MS) return null;
-  const [pid, wk, code] = draft.key.split(':');
   const pos = store.position();
-  if (!pos || pid !== String(store.get().program?.id) || pos.weekNo !== Number(wk) || !pos.pending.includes(code)) return null;
-  const begun = store.workoutProgress(pos.weekNo, code).loggedSets > 0 || Object.values(draft.warm || {}).some((w) => (w || []).some(Boolean));
-  return begun ? `/workout/${code}` : null;
+  if (!pos) return null;
+  for (const d of Object.values(drafts).sort((a, b) => b.at - a.at)) {
+    if (Date.now() - d.at > RESUME_MS) return null;
+    const [pid, wk, code] = d.key.split(':');
+    if (pid !== String(store.get().program?.id) || pos.weekNo !== Number(wk) || !pos.pending.includes(code)) continue;
+    const begun = store.workoutProgress(pos.weekNo, code).loggedSets > 0 || Object.values(d.warm || {}).some((w) => (w || []).some(Boolean));
+    if (begun) return `/workout/${code}`;
+  }
+  return null;
 }
 
 function readPin() {
@@ -142,12 +151,14 @@ function clearPin() {
 
 function draftFor(weekNo, code) {
   const key = `${store.get().program.id}:${weekNo}:${code}`;
-  if (!draft || draft.key !== key) {
+  if (!draft || draft.key !== key || !isFresh(draft)) draft = drafts[key] && isFresh(drafts[key]) ? drafts[key] : null;
+  if (!draft) {
     // A new draft (first open, or the last one was too old) starts on the first exercise that
     // still has an open set: a resumed workout does not reopen on a finished exercise.
     const slots = store.slotsForWorkout(code);
     const open = slots.findIndex((s) => store.setsFor(weekNo, code, s.code).length < store.setCount(s));
-    draft = { key, index: Math.max(0, open), weights: {}, reps: {}, notes: {}, warm: {}, notesOpen: {}, edit: {} };
+    draft = { key, at: Date.now(), index: Math.max(0, open), weights: {}, reps: {}, notes: {}, warm: {}, notesOpen: {}, edit: {} };
+    drafts[key] = draft;
   }
   draft.notesOpen ||= {};
   draft.edit ||= {}; // "slot:setNo" of logged sets opened again for a correction
@@ -155,22 +166,27 @@ function draftFor(weekNo, code) {
 }
 
 function saveDraft() {
+  if (draft) draft.at = Date.now();
   try {
-    if (!draft) localStorage.removeItem(DRAFT_KEY);
-    else {
-      draft.at = Date.now();
-      localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
-    }
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(drafts));
   } catch {
     /* private mode */
   }
 }
 
+/** The workout is finished or reset: nothing of its draft stays. */
+function dropDraft(weekNo, code) {
+  const key = `${store.get().program?.id}:${weekNo}:${code}`;
+  delete drafts[key];
+  if (draft?.key === key) draft = null;
+  saveDraft();
+}
+
 /** Write the note drafts of this workout that have a logged set to carry them (quietly, no re-render). */
-function flushNotes(weekNo, code) {
-  if (!draft || !draft.notes) return;
-  for (const slotCode of Object.keys(draft.notes)) {
-    if (actions.saveNote(weekNo, code, slotCode, draft.notes[slotCode], { silent: true })) delete draft.notes[slotCode];
+function flushNotes(weekNo, code, d = draft) {
+  if (!d || !d.notes) return;
+  for (const slotCode of Object.keys(d.notes)) {
+    if (actions.saveNote(weekNo, code, slotCode, d.notes[slotCode], { silent: true })) delete d.notes[slotCode];
   }
   saveDraft();
 }
@@ -194,11 +210,10 @@ if (typeof document !== 'undefined') {
 export function clearDraftWeight(weekNo, slotCode) {
   const code = store.slot(slotCode)?.workout
     || (store.get().program?.config?.rest || []).find((r) => r.code === slotCode)?.workout;
-  const programId = store.get().program?.id;
-  if (!draft || !code || draft.key !== `${programId}:${weekNo}:${code}`) return;
-  if (!(slotCode in draft.weights)) return;
+  const d = drafts[`${store.get().program?.id}:${weekNo}:${code}`];
+  if (!d || !(slotCode in d.weights)) return;
   if (store.setsFor(weekNo, code, slotCode).length) return;
-  delete draft.weights[slotCode];
+  delete d.weights[slotCode];
   saveDraft();
 }
 
@@ -384,6 +399,7 @@ function goTo(ctx, weekNo, code, i) {
   flushNotes(weekNo, code);
   closeSetToast();
   d.index = Math.max(0, Math.min(slots.length - 1, i));
+  markSwap(); // the second tap of a double tap must not land on the new screen's "Bitti"
   saveDraft();
   ctx.rerender();
   requestAnimationFrame(() => window.scrollTo(0, 0));
@@ -397,7 +413,8 @@ function playerScreen(ctx, weekNo, code, sl, d, isRest, slots, prog, railChip) {
   const last = isRest ? null : store.lastLog(sl.code, weekNo);
   const weight = currentWeight(weekNo, code, sl, d);
   const reps = (d.reps[sl.code] ||= {});
-  const step = stepOf({ sl, d, logged, weight });
+  const askWeight = !sl.bodyweight && !logged.length && !d.weightOk?.[sl.code] && store.plannedWeight(sl.code, weekNo) === null;
+  const step = stepOf({ sl, d, logged, weight, askWeight });
   const meta = restMeta();
   const resting = !!(meta && meta.slot === sl.code && restRunning());
   const nextIndex = nextOpenIndex(weekNo, code, slots, d.index);
@@ -421,11 +438,21 @@ function playerScreen(ctx, weekNo, code, sl, d, isRest, slots, prog, railChip) {
     notes: notesField(weekNo, code, sl, d, fkBase),
     // The weight block shows on set steps, and on warm-up steps once "Değiştir" is tapped (the gym may not have
     // the planned weight, and the warm-ups derive from the working weight).
-    weightBlock: !sl.bodyweight && (step.kind === 'set' || d.weightEdit?.[sl.code]) ? workingWeightBlock(ctx, weekNo, code, sl, d, weight, fkBase, {}) : null,
+    weightBlock: !sl.bodyweight && (step.kind === 'set' || step.kind === 'weight' || d.weightEdit?.[sl.code]) ? workingWeightBlock(ctx, weekNo, code, sl, d, weight, fkBase, {}) : null,
     onEditWeight: () => {
       (d.weightEdit ||= {})[sl.code] = true;
       saveDraft();
       ctx.rerender();
+    },
+    onWeightOk: () => {
+      if (weight === null || weight === undefined) {
+        typeWeight();
+        return false;
+      }
+      (d.weightOk ||= {})[sl.code] = true;
+      saveDraft();
+      ctx.rerender();
+      return true;
     },
     repsFor,
     setReps: (n, v) => {
@@ -437,6 +464,7 @@ function playerScreen(ctx, weekNo, code, sl, d, isRest, slots, prog, railChip) {
     doneInfo,
     onWarmDone: (k) => {
       (d.warm[sl.code] ||= [])[k] = true;
+      if (d.weightEdit) delete d.weightEdit[sl.code]; // the weight was set for this step; the next one is quiet again
       saveDraft();
       startRest(store.warmupRestSeconds(), {
         group: sl.group, slot: sl.code, name: sl.exercise, warmup: true, warmIndex: k,
@@ -600,10 +628,7 @@ async function discard(ctx, weekNo, code) {
   stopRest();
   wakelock.release();
   actions.discardWorkout(weekNo, code);
-  if (draft && draft.key === `${store.get().program.id}:${weekNo}:${code}`) {
-    draft = null;
-    saveDraft();
-  }
+  dropDraft(weekNo, code);
   clearPin();
   toast(t('workout.discarded', { name: workoutName(code) }), { kind: 'success' });
   ctx.navigate('/home');
@@ -753,7 +778,7 @@ function workingWeightBlock(ctx, weekNo, code, sl, d, weight, fkBase, { paintWar
     size: 'xl',
     label: t('workout.weight'),
     unit: 'kg',
-    placeholder: '',
+    placeholder: '0',
     fk: `${fkBase}-w`,
     onChange: (v) => {
       d.weights[sl.code] = v;
@@ -826,6 +851,9 @@ function notesField(weekNo, code, sl, d, fkBase) {
 }
 
 function setRow({ ctx, weekNo, code, sl, sc, n, row, reps, last, isNext, fkBase, d, refreshNext }) {
+  // A saved row shows what is saved (it may have been corrected in the week table or on the other device); only a
+  // row opened for a correction keeps its own number.
+  if (row && !d.edit[`${sl.code}:${n}`]) delete reps[n];
   const fallback = row ? row.reps : defaultReps(sl, sc, n, last);
   if (reps[n] === undefined || reps[n] === null) reps[n] = fallback;
   const value = reps[n];
@@ -914,6 +942,11 @@ function setRow({ ctx, weekNo, code, sl, sc, n, row, reps, last, isNext, fkBase,
   );
 }
 
+/** No working weight yet: the answer to "Devam" or ✓ is the keyboard on the weight itself, not a message over the screen. */
+function typeWeight() {
+  document.querySelector('.ex__weight .stepper__value')?.click();
+}
+
 /** Save set n (new or corrected) of the exercise; false when nothing could be saved (no working weight yet). */
 function logSet(ctx, weekNo, code, sl, n, reps, row, d) {
   const editKey = `${sl.code}:${n}`;
@@ -928,9 +961,7 @@ function logSet(ctx, weekNo, code, sl, n, reps, row, d) {
   }
   const weight = row ? (row.weight_kg === null || row.weight_kg === undefined ? null : Number(row.weight_kg)) : currentWeight(weekNo, code, sl, d);
   if (!sl.bodyweight && (weight === null || weight === undefined)) {
-    toast(t('workout.needWeight'), { kind: 'error' });
-    const st = document.querySelector('.ex__weight .stepper');
-    st?.querySelector('.stepper__value')?.click();
+    typeWeight();
     return false;
   }
   actions.startWorkout(weekNo, code);
@@ -943,6 +974,7 @@ function logSet(ctx, weekNo, code, sl, n, reps, row, d) {
     delete d.notes[sl.code];
   }
   delete d.edit[editKey];
+  delete reps[n]; // from here on the saved row says it
   saveDraft();
   actions.saveSets([out]);
   if (!row) {
@@ -965,27 +997,42 @@ function undoSet(weekNo, code, sl, n, d) {
   if (!store.setsFor(weekNo, code, sl.code).some((x) => x.set_no === n)) return;
   const meta = restMeta();
   if (meta && meta.slot === sl.code) stopRest();
-  delete d.edit[`${sl.code}:${n}`];
-  saveDraft();
+  keepFromRow(weekNo, code, sl, n, d);
   actions.removeSet({ week_no: weekNo, workout_code: code, slot_code: sl.code, set_no: n });
   // The first ✓ started the workout; with nothing logged any more it opens again.
   if (!store.get().sets.some((x) => x.week_no === weekNo && x.workout_code === code)) actions.discardWorkout(weekNo, code);
+  flushNotes(weekNo, code, d);
   toast(t('workout.setUndone', { n }), { id: 'set-saved' });
+}
+
+/** Before a saved set goes: its reps stay in the stepper and its note goes back to the draft (then to the next set). */
+function keepFromRow(weekNo, code, sl, n, d) {
+  const row = store.setsFor(weekNo, code, sl.code).find((x) => x.set_no === n);
+  (d.reps[sl.code] ||= {})[n] = row.reps;
+  if (row.note && d.notes[sl.code] === undefined) d.notes[sl.code] = row.note;
+  delete d.edit[`${sl.code}:${n}`];
+  saveDraft();
 }
 
 /** Delete a logged set from its opened row; the toast's Geri al puts it back exactly as it was. */
 function removeLoggedSet(weekNo, code, sl, n, d) {
   const row = store.setsFor(weekNo, code, sl.code).find((x) => x.set_no === n);
   if (!row) return;
-  const copy = { week_no: row.week_no, workout_code: row.workout_code, slot_code: row.slot_code, set_no: row.set_no, weight_kg: row.weight_kg, reps: row.reps, note: row.note ?? null, logged_at: row.logged_at };
-  delete d.edit[`${sl.code}:${n}`];
-  saveDraft();
+  const copy = { week_no: row.week_no, workout_code: row.workout_code, slot_code: row.slot_code, set_no: row.set_no, weight_kg: row.weight_kg, reps: row.reps, note: null, logged_at: row.logged_at };
+  keepFromRow(weekNo, code, sl, n, d);
   actions.removeSet({ week_no: weekNo, workout_code: code, slot_code: sl.code, set_no: n });
   if (!store.get().sets.some((x) => x.week_no === weekNo && x.workout_code === code)) actions.discardWorkout(weekNo, code);
-  toast(t('workout.setRemoved', { n }), {
+  flushNotes(weekNo, code, d);
+  setToast = toast(t('workout.setRemoved', { n }), {
     id: 'set-saved',
     duration: 6000,
-    action: { label: t('app.undo'), onClick: () => actions.saveSets([copy]) },
+    action: {
+      label: t('app.undo'),
+      onClick: () => {
+        actions.saveSets([copy]);
+        flushNotes(weekNo, code, d);
+      },
+    },
   });
 }
 
@@ -1041,11 +1088,14 @@ async function finish(ctx, weekNo, code, prog) {
     // Say what the missing sets do to next week: a last-set lift whose final set was never logged drops 10 %,
     // an exercise with no set at all keeps its weight (the same rule as skipping a started workout).
     const slots = store.slotsForWorkout(code);
+    const isRest = code === 'R1' || code === 'R2'; // nothing follows from a rest-week workout
     const dropping = [];
+    const lostNotes = [];
     let untouched = 0;
     for (const sl of slots) {
-      if (sl.bodyweight) continue;
       const rows = store.setsFor(weekNo, code, sl.code);
+      if (!rows.length && draft?.notes?.[sl.code]?.trim()) lostNotes.push(sl.exercise);
+      if (sl.bodyweight || isRest) continue;
       if (!rows.length) {
         untouched += 1;
         continue;
@@ -1056,6 +1106,7 @@ async function finish(ctx, weekNo, code, prog) {
     const parts = [t('workout.finishMissing', { n: missing })];
     if (dropping.length) parts.push(t('workout.finishDrop', { names: dropping.join(', ') }));
     if (untouched) parts.push(t('workout.finishCarry'));
+    if (lostNotes.length) parts.push(t('workout.finishNotes', { names: lostNotes.join(', ') }));
     const ok = await confirmDialog({
       title: t('workout.finishTitle'),
       body: parts.join(' '),
@@ -1068,8 +1119,7 @@ async function finish(ctx, weekNo, code, prog) {
   stopRest();
   wakelock.release();
   actions.finishWorkout(weekNo, code);
-  draft = null;
-  saveDraft();
+  dropDraft(weekNo, code);
   window.scrollTo(0, 0);
 }
 
@@ -1152,6 +1202,7 @@ export function render(ctx) {
   if (r.mode === 'skipped') return renderSkipped(ctx, r.weekNo, code);
   if (r.mode === 'closed') return renderClosed();
   // Session. Opening it starts nothing: the first ✓ writes started_at (logSet).
+  if (!session) markSwap(); // just opened: the same guard against a double tap on the way in
   wakelock.acquire();
   return renderSession(ctx, r.weekNo, code);
 }

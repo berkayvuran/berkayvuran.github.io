@@ -61,7 +61,7 @@ export function stepper(o) {
     const text = value === null ? (o.placeholder ?? '-') : fmtNum(value);
     display.textContent = text;
     display.classList.toggle('is-empty', value === null);
-    valueBtn.setAttribute('aria-label', `${o.label}: ${value === null ? text : fmtNum(value)}${o.unit ? ` ${o.unit}` : ''}`);
+    valueBtn.setAttribute('aria-label', `${o.label}: ${value === null ? t('stepper.empty') : `${text}${o.unit ? ` ${o.unit}` : ''}`}`);
     minus.disabled = value !== null && value <= min;
     plus.disabled = value !== null && value >= max;
   }
@@ -92,6 +92,11 @@ export function stepper(o) {
   }
 
   function repeat(dir) {
+    // Never go on counting on a control that is no longer on the screen (its release would never arrive).
+    if (!root.isConnected) {
+      stopHold(false);
+      return;
+    }
     repeats += 1;
     if (!change(dir)) {
       stopHold(false);
@@ -170,7 +175,8 @@ export function stepper(o) {
     editing = false;
     if (commit) {
       const raw = input.value.trim();
-      const v = raw === '' ? null : parseNum(raw);
+      const typed = raw === '' ? null : parseNum(raw);
+      const v = typed !== null && !o.decimal ? Math.round(typed) : typed; // reps are whole
       if (raw === '' || v !== null) {
         value = v === null ? null : clamp(round(v));
         paint();

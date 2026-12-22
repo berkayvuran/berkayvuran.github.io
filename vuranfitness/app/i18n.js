@@ -151,6 +151,7 @@ export const STRINGS = {
   'workout.finishTitle': 'Antrenman bitsin mi?',
   'workout.finishMissing': '{n} set kaydedilmedi. Eksik setler 0 tekrar sayılır.',
   'workout.finishDrop': 'Son seti eksik olduğu için gelecek hafta kilosu %10 düşecek: {names}.',
+  'workout.finishNotes': 'Hiç set girmediğin hareketin notu kaydedilmez: {names}.',
   'workout.finishCarry': 'Hiç set girmediğin hareketlerin kiloları aynen taşınır.',
   'workout.finishAll': 'Tüm setler kaydedildi.',
   'workout.finishConfirm': 'Bitir',
@@ -170,7 +171,7 @@ export const STRINGS = {
   'workout.discardConfirm': 'Sıfırla',
   'workout.discarded': '{name} sıfırlandı',
   'workout.weight': 'Çalışma kilosu',
-  'workout.weightHint': 'Başlangıç kilosunu gir',
+  'workout.weightHint': 'Yazmak için sayıya dokun',
   'workout.bodyweight': 'Vücut ağırlığı ile',
   'workout.set': 'Set {n}',
   'workout.target': '{v}',
@@ -186,7 +187,6 @@ export const STRINGS = {
   'workout.log': 'Set {n} kaydet',
   'workout.update': 'Set {n} güncelle',
   'workout.loggedLabel': 'Set {n} kaydedildi',
-  'workout.needWeight': 'Önce çalışma kilosunu gir',
   'workout.setSaved': 'Set {n} kaydedildi',
   'workout.setUndone': 'Set {n} geri alındı',
   'workout.setRemoved': 'Set {n} silindi',
@@ -221,6 +221,9 @@ export const STRINGS = {
   'player.railSetsOpen': 'Setler: {n} / {total} kaydedildi. Düzeltmek için tüm setleri aç',
   'player.workingWeight': 'Çalışma kilosu {kg}',
   'player.changeWeight': 'Değiştir',
+  'player.weightTitle': 'Çalışma kilon kaç?',
+  'player.weightSub': 'Isınmaların ve gelecek haftan buna göre hesaplanır.',
+  'player.weightOk': 'Devam',
   'player.restAfter': 'Bitince {t} dinlenme',
   'player.repsUnit': 'tekrar',
   'player.amrap': 'Son set: formun bozulmadan yapabildiğin kadar',
@@ -228,6 +231,7 @@ export const STRINGS = {
   'player.nextWarmNoReps': 'Isınma {k} · {kg}',
 
   // Stepper
+  'stepper.empty': 'girilmedi',
   'stepper.less': '{label} azalt',
   'stepper.more': '{label} artır',
 

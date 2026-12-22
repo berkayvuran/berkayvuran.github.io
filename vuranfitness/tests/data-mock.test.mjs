@@ -494,3 +494,42 @@ test('cache: a write accepted while loadSnapshot is in flight is not lost from t
   assert.deepEqual(cached.sets.map((s) => [s.set_no, s.reps]), [[1, 5]]);
   assert.equal(cached.workouts.length, 1);
 });
+
+// ── a connection that never answers ──
+
+test('start-up on a hanging connection shows the cached copy after a short wait, not an endless splash', async () => {
+  const hang = () => new Promise(() => {});
+  const program = { ...PROGRAM, id: 'p1' };
+  localStorage.setItem('vf.hang.program', JSON.stringify({ program, savedAt: 'x' }));
+  localStorage.setItem('vf.hang.snapshot', JSON.stringify({ programId: 'p1', savedAt: 'x', workouts: [], sets: [], overrides: [], bodyWeights: [] }));
+  localStorage.setItem('vf.hang.settings', JSON.stringify({ data: { sound: false }, savedAt: 'x' }));
+  const app = createDataLayer(
+    { isOnline: () => true, upsert: hang, remove: hang, list: hang, activeProgram: hang, getSettings: hang, auth: { session: async () => ({ offline: false }), onChange: () => () => {} } },
+    { prefix: 'vf.hang.', listen: false, startWaitMs: 60 },
+  );
+  const t0 = Date.now();
+  const got = await app.programs.getActive();
+  assert.equal(got.id, 'p1');
+  assert.equal(got.fromCache, true);
+  const [snap, settings] = await Promise.all([app.loadSnapshot('p1'), app.settings.get()]);
+  assert.equal(snap.fromCache, true);
+  assert.equal(settings.sound, false);
+  assert.ok(Date.now() - t0 < 1500, `took ${Date.now() - t0} ms`);
+});
+
+test('a set removed and logged again before the queue is sent does not bring the old note back', async () => {
+  const sent = [];
+  let online = false;
+  const app = createDataLayer(
+    { isOnline: () => online, upsert: async (table, rows) => { sent.push(...rows.map((r) => ({ table, ...r }))); return rows; }, remove: async () => {}, list: async () => [], activeProgram: async () => null, getSettings: async () => null, auth: { session: async () => null, onChange: () => () => {} } },
+    { prefix: 'vf.renote.', listen: false },
+  );
+  const key = { program_id: 'p1', week_no: 1, workout_code: 'A', slot_code: 'A1', set_no: 1 };
+  await app.sets.remove(key);
+  await app.sets.upsert([{ ...key, weight_kg: 40, reps: 5 }]);
+  online = true;
+  await app.sync.flush();
+  const row = sent.find((r) => r.table === 'set_logs');
+  assert.equal(row.reps, 5);
+  assert.equal(row.note, null);
+});

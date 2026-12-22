@@ -112,7 +112,11 @@ async function loadProgram() {
     settings: mergeSettings(settings),
     ui: { loading: false, error: null },
   });
-  if (snap.fromCache || program.fromCache) toast(t('sync.fromCache'), { id: 'from-cache' });
+  lastReadAt = Date.now();
+  if (snap.fromCache || program.fromCache) {
+    toast(t('sync.fromCache'), { id: 'from-cache' });
+    setTimeout(requestRefresh, 1500); // a slow connection may still answer; offline this does nothing
+  }
   phase = 'ready';
   return true;
 }
@@ -197,6 +201,8 @@ function toSignedOut() {
 
 const REFRESH_MS = 5000;
 let lastRefreshAt = 0;
+let lastReadAt = Date.now(); // the last time anything was read from the server
+const IDLE_READ_MS = 60000;
 let refreshTimer = null;
 let waitingForBlur = false;
 
@@ -223,7 +229,7 @@ function requestRefresh() {
     }
     return;
   }
-  lastRefreshAt = Date.now();
+  lastRefreshAt = lastReadAt = Date.now();
   actions.refresh().then((r) => {
     if (r === 'stale') requestRefresh(); // runs again at the end of the window
   });
@@ -237,6 +243,31 @@ function typingInView() {
 
 // ── rendering ──
 
+// While a finger or the mouse button is down nothing is re-rendered: the control under it would be replaced, its
+// release and click would go nowhere (a "Bitti" that does nothing, a + that keeps counting). It waits for the click.
+const PRESS_MAX_MS = 10000;
+let pressedAt = 0;
+let renderAfterPress = false;
+
+function pressDone() {
+  pressedAt = 0;
+  if (!renderAfterPress) return;
+  renderAfterPress = false;
+  scheduleRender();
+}
+
+function endPress(wait) {
+  const mine = pressedAt;
+  if (mine) setTimeout(() => pressedAt === mine && pressDone(), wait);
+}
+
+document.addEventListener('pointerdown', () => { pressedAt = Date.now(); }, { capture: true, passive: true });
+document.addEventListener('pointerup', () => endPress(80), { capture: true, passive: true }); // the click follows; iOS sends it a moment later
+document.addEventListener('click', () => endPress(0), { capture: true, passive: true });
+document.addEventListener('pointercancel', () => endPress(0), { capture: true, passive: true });
+document.addEventListener('pointermove', (e) => { if (pressedAt && e.pointerType === 'mouse' && e.buttons === 0) endPress(0); }, { capture: true, passive: true });
+window.addEventListener('blur', () => endPress(0));
+
 function scheduleRender() {
   if (renderQueued) return;
   renderQueued = true;
@@ -246,6 +277,10 @@ function scheduleRender() {
     if (done) return;
     done = true;
     renderQueued = false;
+    if (pressedAt && Date.now() - pressedAt < PRESS_MAX_MS) {
+      renderAfterPress = true;
+      return;
+    }
     renderNow({ keep: true });
   };
   requestAnimationFrame(run);
@@ -466,6 +501,12 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') requestRefresh();
 });
 window.addEventListener('online', () => requestRefresh());
+// A desktop window next to the phone may stay visible all along: read again when it gets the focus, or at the first
+// touch after a quiet minute, before he works on something the phone has already done.
+window.addEventListener('focus', () => requestRefresh());
+document.addEventListener('pointerdown', () => {
+  if (Date.now() - lastReadAt > IDLE_READ_MS) requestRefresh();
+}, { capture: true, passive: true });
 
 // Not in the middle of a session: the notice waits until he leaves the workout screen.
 let updateWaiting = false;

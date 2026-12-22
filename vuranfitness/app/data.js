@@ -56,6 +56,11 @@ const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_Pyhx-5-wLHw199bcT6URCA_O2Xu6QQY
 const AUTH_STORAGE_KEY = `sb-${new URL(SUPABASE_URL).hostname.split('.')[0]}-auth-token`;
 const RETRY_MS = 20000;
 const MAX_BATCH = 200;
+// A gym basement: connected but not answering. At start-up the cached copy is shown after this long.
+const START_WAIT_MS = 3000;
+const SESSION_WAIT_MS = 2000;
+const READ_WAIT_MS = 20000; // a background read, or a start-up read with nothing cached
+const FETCH_WAIT_MS = 20000; // any single request: a hanging write goes back to the queue instead of blocking it
 const INVALID_LOGIN = 'E-posta veya şifre hatalı';
 
 // ── Table metadata ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -433,7 +438,9 @@ export function createDataLayer(adapter, options = {}) {
 
     let item;
     if (op === 'upsert') {
-      const merged = prev && prev.op === 'upsert' ? { ...prev.row, ...row } : row;
+      // After a remove that never left the device the server row may still exist: send every column, or the old note
+      // (or any column this row leaves out) would live on.
+      const merged = prev && prev.op === 'upsert' ? { ...prev.row, ...row } : prev ? { ...TABLES[table].defaults(), ...row } : row;
       item = { uid, key, table, op, row: merged, at };
       if (prev) moveWaiters(prev.uid, uid);
     } else {
@@ -698,15 +705,35 @@ export function createDataLayer(adapter, options = {}) {
     }
   }
 
+  let slowUntil = 0; // a read just timed out: the next start-up reads do not wait their full time again
+
+  /** The promise, or a network error after `ms`. */
+  function within(ms, promise) {
+    let timer = null;
+    const late = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        slowUntil = Date.now() + 15000;
+        reject(new DataError('Bağlantı zaman aşımına uğradı', { status: 0, network: true }));
+      }, ms);
+    });
+    return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+  }
+
+  /** How long a read may take: short at start-up when there is a cached copy to show instead. */
+  function waitFor(startUp, hasCopy) {
+    if (!startUp || !hasCopy) return READ_WAIT_MS;
+    return Date.now() < slowUntil ? 200 : options.startWaitMs ?? START_WAIT_MS;
+  }
+
   /**
    * Run a server read whose result is cached under `cache`: writes accepted while it was in flight are replayed
    * onto the result (the response may predate them), then the result is stored. Returns the stored value.
    */
-  async function cachedRead(cache, fetchValue) {
+  async function cachedRead(cache, fetchValue, waitMs) {
     const log = [];
     readLogs.add(log);
     try {
-      const fresh = await fetchValue();
+      const fresh = await within(waitMs, fetchValue());
       const { value } = foldValue(cache, fresh, log);
       writeJSON(cache.key, value);
       return value;
@@ -743,7 +770,11 @@ export function createDataLayer(adapter, options = {}) {
    * @param {string} programId
    * @returns {Promise<{workouts: object[], sets: object[], overrides: object[], bodyWeights: object[], fromCache: boolean, savedAt: string}>}
    */
-  async function loadSnapshot(programId) {
+  function loadSnapshot(programId) {
+    return readSnapshot(programId, true);
+  }
+
+  async function readSnapshot(programId, startUp) {
     let snap;
     let fromCache = false;
     try {
@@ -755,7 +786,7 @@ export function createDataLayer(adapter, options = {}) {
           listRaw('body_weights', programId),
         ]);
         return { programId, savedAt: new Date().toISOString(), workouts: w, sets: s, overrides: o, bodyWeights: b };
-      });
+      }, waitFor(startUp, readJSON(K.snapshot, null)?.programId === programId));
     } catch (err) {
       if (!isNetworkError(err)) throw err;
       snap = cachedSnapshot(programId);
@@ -785,12 +816,12 @@ export function createDataLayer(adapter, options = {}) {
   }
 
   /** getActive() plus whether the answer came from the cache (also when it is null). */
-  async function readActive() {
+  async function readActive(startUp = false) {
     try {
       const stored = await cachedRead(CACHES.program, async () => ({
         program: await guardedRead(() => adapter.activeProgram()),
         savedAt: new Date().toISOString(),
-      }));
+      }), waitFor(startUp, !!readJSON(K.program, null)));
       return { program: overlayProgram(stored.program), fromCache: false };
     } catch (err) {
       if (!isNetworkError(err)) throw err;
@@ -847,7 +878,9 @@ export function createDataLayer(adapter, options = {}) {
     /** @returns {Promise<object|null>} the current session (null when signed out) */
     async session() {
       start();
-      return adapter.auth.session();
+      const session = await adapter.auth.session();
+      if (session?.offline) slowUntil = Date.now() + 15000; // no answer for the sign-in: do not wait for the reads too
+      return session;
     },
     /**
      * Subscribe to sign-in / sign-out / token refresh. cb(session|null, event).
@@ -873,7 +906,7 @@ export function createDataLayer(adapter, options = {}) {
      * @returns {Promise<object|null>}
      */
     async getActive() {
-      return (await readActive()).program;
+      return (await readActive(true)).program;
     },
     /**
      * Upsert { id, name, cycle_no, status, config } (an id is generated when missing). Resolves with the
@@ -999,7 +1032,7 @@ export function createDataLayer(adapter, options = {}) {
      * @returns {Promise<object>}
      */
     async get() {
-      return (await readSettings()).data;
+      return (await readSettings(true)).data;
     },
     /**
      * Replace the settings document.
@@ -1014,12 +1047,12 @@ export function createDataLayer(adapter, options = {}) {
   };
 
   /** settings.get() plus whether the answer came from the cache. */
-  async function readSettings() {
+  async function readSettings(startUp = false) {
     try {
       const stored = await cachedRead(CACHES.settings, async () => {
         const row = await guardedRead(() => adapter.getSettings());
         return { data: row?.data ?? {}, savedAt: new Date().toISOString() };
-      });
+      }, waitFor(startUp, !!readJSON(K.settings, null)));
       return { data: overlaySettings(stored.data ?? {}), fromCache: false };
     } catch (err) {
       if (!isNetworkError(err)) throw err;
@@ -1077,7 +1110,7 @@ export function createDataLayer(adapter, options = {}) {
     const pid = program?.id ?? programId ?? null;
     const snapshot = pid
       ? await read(
-          () => loadSnapshot(pid),
+          () => readSnapshot(pid, false),
           () => {
             const snap = cachedSnapshot(pid);
             return snap ? presentSnapshot(snap, pid, true) : null;
@@ -1152,8 +1185,17 @@ function getClient() {
   }
   client = sb.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+    global: { fetch: fetchWithin },
   });
   return client;
+}
+
+/** fetch that gives up after FETCH_WAIT_MS (the browser itself may wait minutes on a dead connection). */
+function fetchWithin(input, init = {}) {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(new DOMException('request timed out', 'TimeoutError')), FETCH_WAIT_MS);
+  init.signal?.addEventListener('abort', () => abort.abort(init.signal.reason), { once: true });
+  return fetch(input, { ...init, signal: abort.signal }).finally(() => clearTimeout(timer));
 }
 
 function check({ data, error, status }, table) {
@@ -1219,15 +1261,19 @@ const supabaseAdapter = {
       if (error) throw toDataError(error, error.status);
     },
     async session() {
-      const { data, error } = await getClient().auth.getSession();
+      // Start-up with an expired access token and no usable network: supabase-js keeps retrying the refresh for half
+      // a minute. The stored session (flagged offline) lets the app open from its caches at once; writes stay queued
+      // and the token refreshes when the network is back.
+      const stored = readJSON(AUTH_STORAGE_KEY, null);
+      const usable = stored?.access_token && stored?.user ? { ...stored, offline: true } : null;
+      const asked = getClient().auth.getSession();
+      if (usable && !supabaseAdapter.isOnline()) return usable;
+      const late = new Promise((resolve) => setTimeout(resolve, SESSION_WAIT_MS, null));
+      const answer = await (usable ? Promise.race([asked, late]) : asked);
+      if (!answer) return usable;
+      const { data, error } = answer;
       if (error) {
-        // Offline boot with an expired access token: the refresh fails on the network, supabase-js keeps the
-        // stored session. Return it (flagged offline) so the app can boot from its caches; writes stay queued
-        // and the token refreshes once the network is back.
-        if (isNetworkError(error)) {
-          const stored = readJSON(AUTH_STORAGE_KEY, null);
-          if (stored?.access_token && stored?.user) return { ...stored, offline: true };
-        }
+        if (isNetworkError(error) && usable) return usable;
         throw toDataError(error, error.status);
       }
       return data.session ?? null;

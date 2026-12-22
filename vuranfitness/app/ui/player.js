@@ -81,11 +81,12 @@ export function announceStep(text) {
 
 /**
  * The current step of an exercise.
- * @returns {{ kind: 'warm', k: number, total: number, kg: number, reps: string|null }
+ * @returns {{ kind: 'weight' } | { kind: 'warm', k: number, total: number, kg: number, reps: string|null }
  *   | { kind: 'set', n: number, total: number } | { kind: 'done' }}
  */
-export function stepOf({ sl, d, logged, weight }) {
+export function stepOf({ sl, d, logged, weight, askWeight }) {
   const sc = engine.parseScheme(sl.scheme);
+  if (askWeight) return { kind: 'weight' }; // no planned weight yet: he sets it and says so, then the warm-ups
   if (!logged.length && !sl.bodyweight) {
     const vals = engine.warmups(weight, sl.warmups);
     const reps = store.warmupRepsFor(sl);
@@ -103,12 +104,14 @@ export function stepOf({ sl, d, logged, weight }) {
 /** Text for the live region and the screen's data-step. */
 export function stepKey(step, resting) {
   if (resting) return 'rest';
+  if (step.kind === 'weight') return 'weight';
   if (step.kind === 'warm') return `warm-${step.k + 1}`;
   if (step.kind === 'set') return `set-${step.n}`;
   return 'done';
 }
 
 export function stepLabel(step, name) {
+  if (step.kind === 'weight') return t('player.weightTitle');
   if (step.kind === 'warm') return t('player.warmup', { k: step.k + 1, n: step.total });
   if (step.kind === 'set') return t('player.set', { n: step.n, total: step.total });
   return t('player.exerciseDone', { name });
@@ -176,6 +179,7 @@ function rail(o) {
  * @param {(n: number, v: number) => void} o.setReps
  * @param {(sc: object, n: number) => string} o.targetText
  * @param {number} o.restSec rest after a set of this exercise
+ * @param {() => boolean} o.onWeightOk the weight is set (false while it is still empty)
  * @param {(k: number) => void} o.onWarmDone
  * @param {(n: number) => boolean} o.onSetDone false when nothing was logged (no weight yet)
  * @param {() => void} o.onNext
@@ -189,12 +193,13 @@ export function playerView(o) {
   const sc = engine.parseScheme(sl.scheme);
   let stage;
   if (resting) stage = restStage(o);
+  else if (step.kind === 'weight') stage = weightStage(o);
   else if (step.kind === 'warm') stage = warmStage(o, sc);
   else if (step.kind === 'set') stage = setStage(o, sc);
   else stage = doneStage(o);
 
   const key = stepKey(step, resting);
-  return h(
+  const view = h(
     'section',
     {
       class: ['player', resting && 'is-resting'],
@@ -206,6 +211,26 @@ export function playerView(o) {
       rail(o),
       stage),
     o.notes,
+  );
+  // Right after a swap nothing on the new screen takes a tap, the steppers included (see SETTLE_MS).
+  const left = swapAt + SETTLE_MS - Date.now();
+  if (left > 0) {
+    view.classList.add('is-settling');
+    setTimeout(() => view.classList.remove('is-settling'), left);
+  }
+  return view;
+}
+
+function weightStage(o) {
+  return h(
+    'div',
+    { class: 'player__stage player__stage--weight' },
+    h('div', { class: 'player__body' },
+      caption(t('player.weightTitle')),
+      h('p', { class: 'player__sub' }, t('player.weightSub')),
+      o.weightBlock),
+    h('div', { class: 'player__actions' },
+      settle(h('button', { type: 'button', class: 'btn btn--primary btn--block player__done', 'data-action': 'step-weight', onclick: once(() => o.onWeightOk()) }, t('player.weightOk')))),
   );
 }
 

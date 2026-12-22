@@ -9,7 +9,7 @@
  * vuranfitness/tests/sw.test.mjs fails when it is stale or when SHELL misses a file. Run the tool before every deploy.
  *
  * Exercise GIFs: cache-first in their own cache (kept across releases). Other origins and non-GET: never touched. */
-const VERSION = 'vf-8f02de9e5b';
+const VERSION = 'vf-44844f0c5b';
 const GIF_CACHE = 'vf-gifs-1'; // GIFs never change; kept across shell version bumps.
 const RUNTIME_CACHE = 'vf-runtime'; // offline fallback for in-scope files outside SHELL; dropped on every activate.
 const KEEP = [VERSION, GIF_CACHE];

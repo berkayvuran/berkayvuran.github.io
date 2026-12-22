@@ -383,9 +383,9 @@ export const tests = [
       await waitCaption(again, 'Isınma 2 / 3');
       // Two hours later it is a normal start.
       await again.evaluate(() => {
-        const d = JSON.parse(localStorage.getItem('vf.workout.draft'));
-        d.at -= 3 * 3600 * 1000;
-        localStorage.setItem('vf.workout.draft', JSON.stringify(d));
+        const all = JSON.parse(localStorage.getItem('vf.workout.draft'));
+        for (const d of Object.values(all)) d.at -= 3 * 3600 * 1000;
+        localStorage.setItem('vf.workout.draft', JSON.stringify(all));
       });
       const later = await context.newPage();
       await later.addInitScript((s) => sessionStorage.setItem('vf.mock.session', s), session);

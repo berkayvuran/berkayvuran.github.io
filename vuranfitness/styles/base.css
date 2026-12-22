@@ -1406,6 +1406,7 @@ button.chip--manual { min-height: 32px; }
 .player__hint { margin: 0; text-align: center; font-size: var(--vf-fs-xs); color: var(--vf-text-3); font-variant-numeric: tabular-nums; }
 /* Right after a state swap the new buttons ignore taps for a moment; they still look ready. */
 .player .btn.is-settling { opacity: 1; cursor: default; }
+.player.is-settling { pointer-events: none; }
 
 /* Rest: the clock big and centred, the progress line, what comes next, +30 sn and Geç (both secondary). */
 .player__stage--rest { justify-content: center; }

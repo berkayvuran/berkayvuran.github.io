@@ -5,18 +5,20 @@
 let wanted = false;
 let sentinel = null;
 let listening = false;
+let asking = false; // two requests in flight would leave a second lock nobody releases
 
 const supported = () => typeof navigator !== 'undefined' && navigator.wakeLock && typeof navigator.wakeLock.request === 'function';
 
 const request = async () => {
-  if (!wanted || !supported() || sentinel) return;
+  if (!wanted || !supported() || sentinel || asking) return;
   if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+  asking = true;
   try {
     const s = await navigator.wakeLock.request('screen');
     if (!wanted) { s.release().catch(() => {}); return; }
     sentinel = s;
     s.addEventListener('release', () => { if (sentinel === s) sentinel = null; });
-  } catch { /* denied, low battery, not visible: nothing to do */ }
+  } catch { /* denied, low battery, not visible: nothing to do */ } finally { asking = false; }
 };
 
 const onVisibility = () => {
