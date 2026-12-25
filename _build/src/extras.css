@@ -530,7 +530,7 @@ html[data-ts="2"] .win-main{zoom:1.25}
 .rd{padding:3px 10px;border-radius:99px;background:var(--win2);border:1px solid var(--line);font-variant-numeric:tabular-nums}
 .row-body{padding:4px 20px 18px 76px}
 .row[open]{background:linear-gradient(180deg,var(--accent-soft),transparent 60%)}
-@media (max-width:700px){.cv-hero .btn{margin-left:0}.cv-stats{width:100%}.cv-stats div{flex:1;min-width:0;padding:6px 6px}.cv-stats dt{font-size:10.5px;letter-spacing:.2px}.row-body{padding:4px 14px 16px 14px}.lg{width:42px;height:42px}}
+@media (max-width:700px){.cv-hero .btn{margin-left:0}.cv-stats{width:100%}.cv-stats div{flex:1;min-width:0;padding:6px 6px}.cv-stats dt{font-size:10.5px;letter-spacing:.2px}.row-body{padding:4px 14px 16px 14px}.lg:not(.lg-xs){width:42px;height:42px}}
 @media (min-width:1100px) and (hover:hover){.window .group-h{display:flex;align-items:baseline}}
 .lg-t{font-size:11px!important;letter-spacing:0}
 .lg.doc{background:linear-gradient(150deg,var(--accent),var(--accent2));color:#fff}.lg.doc svg{width:22px;height:22px;stroke:#fff;fill:none}
